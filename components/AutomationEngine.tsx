@@ -234,7 +234,18 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
     };
 
     const handleOverrideChange = (id: number, field: 'sourceStepIds' | 'modelOverride', value: any) => {
-        const updatedSteps = steps.map(step => step.id === id ? { ...step, [field]: value } : step);
+        const updatedSteps = steps.map(step => {
+            if (step.id === id) {
+                const newStep = { ...step };
+                if (value === undefined) {
+                    delete newStep[field];
+                } else {
+                    newStep[field] = value;
+                }
+                return newStep;
+            }
+            return step;
+        });
         setSteps(updatedSteps);
         if (selectedChannelId) {
             onUpdateAutomationSteps(selectedChannelId, updatedSteps);
