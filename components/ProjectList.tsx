@@ -1,8 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Project, Channel, User, ProjectStatus } from '../types';
 import { ProjectCard } from './ProjectCard';
 import { DashboardSummary } from './DashboardSummary';
-import { Loader, PlusCircle, Video, BookOpen, Users, Eye, Share2, AlertTriangle, ExternalLink, HelpCircle } from 'lucide-react';
+import { Loader, PlusCircle, Video, BookOpen, Users, Eye, Share2, AlertTriangle, ExternalLink, HelpCircle, CheckSquare, Trash2, X } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import { getStatusOptions } from '../constants';
 
@@ -18,14 +18,55 @@ interface ProjectListProps {
     onAddVideo: (channelId: string) => void;
     onManageDream100: (channelId: string) => void;
     missingIndexError: { message: string, url: string | null } | null;
+    onDeleteMultiple: (projectIds: string[]) => void;
+    onUpdateMultipleStatus: (projectIds: string[], newStatus: ProjectStatus) => void;
 }
 
-export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError }) => {
+export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus }) => {
     const { t, language } = useTranslation();
     const statusOptions = getStatusOptions(t);
     
     const [sortBy, setSortBy] = useState<'date-desc' | 'date-asc' | 'name-asc' | 'status'>('date-desc');
-    const [statusFilter, setStatusFilter] = useState<ProjectStatus[]>([]);
+    const [statusFilter, setStatusFilter] = useState<ProjectStatus[]>(() => {
+        const saved = localStorage.getItem('projectStatusFilter');
+        if (saved) {
+            try {
+                return JSON.parse(saved);
+            } catch (e) {
+                return [ProjectStatus.Idea];
+            }
+        }
+        return [ProjectStatus.Idea];
+    });
+
+    useEffect(() => {
+        localStorage.setItem('projectStatusFilter', JSON.stringify(statusFilter));
+    }, [statusFilter]);
+
+    // Multi-select state
+    const [selectionMode, setSelectionMode] = useState(false);
+    const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
+
+    const toggleSelectionMode = () => {
+        setSelectionMode(!selectionMode);
+        setSelectedProjectIds([]);
+    };
+
+    const toggleProjectSelection = (projectId: string) => {
+        setSelectedProjectIds(prev => 
+            prev.includes(projectId) 
+                ? prev.filter(id => id !== projectId)
+                : [...prev, projectId]
+        );
+    };
+
+    const handleDeleteSelected = () => {
+        if (selectedProjectIds.length > 0) {
+            onDeleteMultiple(selectedProjectIds);
+            setSelectionMode(false);
+            setSelectedProjectIds([]);
+        }
+    };
 
     const toggleStatusFilter = (status: ProjectStatus) => {
         setStatusFilter(prev => {
@@ -160,13 +201,50 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
             )}
             <div className="flex justify-between items-center mb-6">
               <h1 className="text-3xl font-bold text-gray-800 dark:text-white">{t('projects.title')}</h1>
-              <button
-                onClick={onAddChannel}
-                className="flex items-center gap-2 bg-primary hover:bg-primary-dark text-white font-bold py-2 px-4 rounded-lg shadow-lg transition-transform transform hover:scale-105"
-              >
-                <PlusCircle size={20} />
-                {t('projects.manageChannels')}
-              </button>
+              <div className="flex items-center gap-3">
+                  {selectionMode && selectedProjectIds.length > 0 && (
+                      <div className="flex items-center gap-2">
+                          <select 
+                              className="bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-white py-2 px-3 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary font-semibold text-sm"
+                              onChange={(e) => {
+                                  if (e.target.value) {
+                                      onUpdateMultipleStatus(selectedProjectIds, e.target.value as ProjectStatus);
+                                      setSelectionMode(false);
+                                      setSelectedProjectIds([]);
+                                      e.target.value = '';
+                                  }
+                              }}
+                              defaultValue=""
+                          >
+                              <option value="" disabled>{t('projects.changeStatus')}</option>
+                              {statusOptions.map(opt => (
+                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                          </select>
+                          <button
+                              onClick={handleDeleteSelected}
+                              className="flex items-center gap-2 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg shadow-lg transition-transform transform hover:scale-105"
+                          >
+                              <Trash2 size={20} />
+                              {t('projects.deleteSelected').replace('{{count}}', selectedProjectIds.length.toString())}
+                          </button>
+                      </div>
+                  )}
+                  <button
+                      onClick={toggleSelectionMode}
+                      className={`flex items-center gap-2 font-bold py-2 px-4 rounded-lg shadow-lg transition-transform transform hover:scale-105 ${selectionMode ? 'bg-gray-500 hover:bg-gray-600 text-white' : 'bg-blue-500 hover:bg-blue-600 text-white'}`}
+                  >
+                      {selectionMode ? <X size={20} /> : <CheckSquare size={20} />}
+                      {selectionMode ? t('projects.cancelSelection') : t('projects.selectMultiple')}
+                  </button>
+                  <button
+                    onClick={onAddChannel}
+                    className="flex items-center gap-2 bg-primary hover:bg-primary-dark text-white font-bold py-2 px-4 rounded-lg shadow-lg transition-transform transform hover:scale-105"
+                  >
+                    <PlusCircle size={20} />
+                    {t('projects.manageChannels')}
+                  </button>
+              </div>
             </div>
             
             <DashboardSummary projects={projects} />
@@ -283,7 +361,7 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                             {channelProjects.length > 0 ? (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
                                     {channelProjects.map(project => (
-                                        <ProjectCard key={project.id} project={project} onSelect={() => onSelectProject(project)} channelMembers={channelMembers} />
+                                        <ProjectCard key={project.id} project={project} onSelect={() => onSelectProject(project)} channelMembers={channelMembers} selectable={selectionMode} selected={selectedProjectIds.includes(project.id)} onToggleSelect={() => toggleProjectSelection(project.id)} />
                                     ))}
                                 </div>
                             ) : (

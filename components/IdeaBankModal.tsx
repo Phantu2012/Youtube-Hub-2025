@@ -46,14 +46,51 @@ export const IdeaBankModal: React.FC<IdeaBankModalProps> = ({ isOpen, onClose, i
     };
 
     const handleAddIdeas = () => {
-        const titles = newIdeaInput.split('\n').map(t => t.trim()).filter(Boolean);
-        if (titles.length === 0) return;
+        const lines = newIdeaInput.split('\n');
+        const newIdeas: Idea[] = [];
+        let currentIdea: { title: string, content: string } | null = null;
+        
+        lines.forEach(line => {
+            const trimmed = line.trim();
+            if (!trimmed) return;
+            
+            // Match lines starting with a number, e.g. "1. " or "1) "
+            const newIdeaMatch = trimmed.match(/^(\d+[\.\)]\s+)(.*)/);
+            
+            if (newIdeaMatch) {
+                if (currentIdea) {
+                    newIdeas.push({
+                        id: `idea_${Date.now()}_${Math.random()}`,
+                        title: currentIdea.title,
+                        content: currentIdea.content.trim(),
+                        status: IdeaStatus.NotStarted
+                    });
+                }
+                currentIdea = {
+                    title: newIdeaMatch[2],
+                    content: ''
+                };
+            } else if (currentIdea) {
+                currentIdea.content += (currentIdea.content ? '\n' : '') + trimmed;
+            } else {
+                newIdeas.push({
+                    id: `idea_${Date.now()}_${Math.random()}`,
+                    title: trimmed,
+                    status: IdeaStatus.NotStarted
+                });
+            }
+        });
+        
+        if (currentIdea) {
+            newIdeas.push({
+                id: `idea_${Date.now()}_${Math.random()}`,
+                title: currentIdea.title,
+                content: currentIdea.content.trim(),
+                status: IdeaStatus.NotStarted
+            });
+        }
 
-        const newIdeas: Idea[] = titles.map(title => ({
-            id: `idea_${Date.now()}_${Math.random()}`,
-            title,
-            status: IdeaStatus.NotStarted
-        }));
+        if (newIdeas.length === 0) return;
 
         const updatedIdeas = [...localIdeas, ...newIdeas];
         setLocalIdeas(updatedIdeas);
@@ -148,17 +185,35 @@ export const IdeaBankModal: React.FC<IdeaBankModalProps> = ({ isOpen, onClose, i
                                             >
                                                 <FileText size={16} />
                                             </button>
+                                            <button 
+                                                onClick={() => {
+                                                    const text = idea.content ? `${idea.title}\n${idea.content}` : idea.title;
+                                                    onSelectAsMain(text);
+                                                }} 
+                                                title={t('ideaBankModal.actions.selectMain')} 
+                                                className="p-2 text-green-600 hover:bg-green-500/10 rounded-md transition-colors"
+                                            >
+                                                <Send size={16} />
+                                            </button>
+                                            <button 
+                                                onClick={() => {
+                                                    const text = idea.content ? `${idea.title}\n${idea.content}` : idea.title;
+                                                    onSelectAsNext(text);
+                                                }} 
+                                                title={t('ideaBankModal.actions.selectNext')} 
+                                                className="p-2 text-purple-600 hover:bg-purple-500/10 rounded-md transition-colors"
+                                            >
+                                                <CornerDownLeft size={16} />
+                                            </button>
                                             <select
                                                 value={idea.status}
                                                 onChange={(e) => handleStatusChange(idea.id, e.target.value as IdeaStatus)}
-                                                className={`text-xs p-1.5 rounded-md text-white border-none ${IDEA_STATUS_COLORS[idea.status]}`}
+                                                className="bg-transparent border border-gray-300 dark:border-gray-600 rounded-md text-sm p-1"
                                             >
                                                 {statusOptions.map(opt => (
                                                     <option key={opt.value} value={opt.value} className="bg-light-card dark:bg-dark-card text-light-text dark:text-dark-text">{opt.label}</option>
                                                 ))}
                                             </select>
-                                            <button onClick={() => onSelectAsMain(idea.title)} title={t('ideaBankModal.actions.useAsMain')} className="p-2 text-gray-500 hover:text-green-500"><Send size={16} /></button>
-                                            <button onClick={() => onSelectAsNext(idea.title)} title={t('ideaBankModal.actions.useAsNext')} className="p-2 text-gray-500 hover:text-blue-500"><CornerDownLeft size={16} /></button>
                                             <button 
                                                 onClick={() => handleDeleteClick(idea.id)} 
                                                 title={confirmDeleteId === idea.id ? t('ideaBankModal.deleteConfirm') : t('ideaBankModal.actions.delete')} 

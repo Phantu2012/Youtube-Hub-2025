@@ -505,8 +505,56 @@ const App: React.FC = () => {
             showToast(t('toasts.projectDeleted'), 'success');
             setIsProjectModalOpen(false);
         } catch (error) {
-             console.error("Error deleting project:", error);
              showToast(t('toasts.projectDeleteFailed'), 'error');
+        }
+    };
+    
+    const handleDeleteMultipleProjects = async (projectIds: string[]) => {
+        if (!user) return;
+        const confirm = window.confirm(t('projects.confirmDeleteMultiple', { count: projectIds.length }));
+        if (!confirm) return;
+
+        try {
+            const batch = db.batch();
+            projectIds.forEach(projectId => {
+                const project = projects.find(p => p.id === projectId);
+                if (project) {
+                    const channel = channels.find(c => c.id === project.channelId);
+                    const ownerId = channel ? channel.ownerId : user.uid;
+                    const ref = db.collection('users').doc(ownerId).collection('projects').doc(projectId);
+                    batch.delete(ref);
+                }
+            });
+            await batch.commit();
+            showToast(t('toasts.projectDeleted'), 'success');
+        } catch (error) {
+             console.error("Error deleting projects:", error);
+             showToast(t('toasts.projectDeleteFailed'), 'error');
+        }
+    };
+    
+    const handleUpdateMultipleStatus = async (projectIds: string[], newStatus: ProjectStatus) => {
+        if (!user) return;
+
+        try {
+            const batch = db.batch();
+            projectIds.forEach(projectId => {
+                const project = projects.find(p => p.id === projectId);
+                if (project) {
+                    const channel = channels.find(c => c.id === project.channelId);
+                    const ownerId = channel ? channel.ownerId : user.uid;
+                    const ref = db.collection('users').doc(ownerId).collection('projects').doc(projectId);
+                    batch.update(ref, { 
+                        status: newStatus, 
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp() 
+                    });
+                }
+            });
+            await batch.commit();
+            showToast(t('toasts.projectSaved'), 'success');
+        } catch (error) {
+             console.error("Error updating projects status:", error);
+             showToast(t('toasts.projectSaveFailed'), 'error');
         }
     };
     
@@ -547,6 +595,7 @@ const App: React.FC = () => {
 
     const handleRerunAutomation = (project: Project) => {
          localStorage.setItem('rerun-data', JSON.stringify({
+            projectId: project.id,
             targetTitle: project.projectName,
             viralTranscript: project.script 
         }));
@@ -698,6 +747,8 @@ const App: React.FC = () => {
                                 if (ch) setDream100Channel(ch);
                             }}
                             missingIndexError={missingIndexError}
+                            onDeleteMultiple={handleDeleteMultipleProjects}
+                            onUpdateMultipleStatus={handleUpdateMultipleStatus}
                         />
                     )}
                     

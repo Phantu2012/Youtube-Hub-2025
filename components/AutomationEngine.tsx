@@ -78,6 +78,7 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
     const [stepSettings, setStepSettings] = useLocalStorage<StepSettings>('automation-settings', {});
     const [isIdeaBankOpen, setIsIdeaBankOpen] = useState(false);
     const [isDream100SelectorOpen, setIsDream100SelectorOpen] = useState(false);
+    const [rerunProjectId, setRerunProjectId] = useLocalStorage<string | null>('automation-rerun-project-id', null);
     
     // Local provider override state
     const [localProvider, setLocalProvider] = useState<AIProvider>(selectedProvider);
@@ -107,14 +108,24 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
         if (rerunDataString) {
             try {
                 const rerunData = JSON.parse(rerunDataString);
+                
+                if (rerunData.projectId) {
+                    setRerunProjectId(rerunData.projectId);
+                }
+                
                 setAutomationInput(prev => ({
                     ...prev,
                     targetVideo: { ...prev.targetVideo, title: rerunData.targetTitle || '' },
-                    viralVideo: { ...prev.viralVideo, transcript: rerunData.viralTranscript || '', link: '' , details: null }
                 }));
                 // Reset automation progress for the new run
                 setStepStatus({});
-                setStepOutputs({});
+                
+                // Đặt kịch bản cũ vào Bước 5 để tự động chạy tiếp từ Bước 6
+                if (rerunData.viralTranscript) {
+                    setStepOutputs({ [5]: rerunData.viralTranscript });
+                } else {
+                    setStepOutputs({});
+                }
                 setPausedAtStep(null);
                 setSrtContent('');
                 showToast(t('toasts.rerunDataLoaded', { projectName: rerunData.targetTitle }), 'info');
@@ -221,6 +232,14 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
             }
         }));
     };
+
+    const handleOverrideChange = (id: number, field: 'sourceStepIds' | 'modelOverride', value: any) => {
+        const updatedSteps = steps.map(step => step.id === id ? { ...step, [field]: value } : step);
+        setSteps(updatedSteps);
+        if (selectedChannelId) {
+            onUpdateAutomationSteps(selectedChannelId, updatedSteps);
+        }
+    };
     
     const buildContext = (currentOutputs: Record<number, string>): Record<string, string> => {
         const context: Record<string, string> = {
@@ -262,20 +281,58 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
     const hydratePrompt = (template: string, context: Record<string, string>): string => {
         let hydrated = template;
         for (const key in context) {
-            hydrated = hydrated.replace(new RegExp(`{{${key}}}`, 'g'), context[key]);
+            hydrated = hydrated.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), () => context[key] || '');
         }
         return hydrated;
     };
 
     const runSingleStep = async (step: AutomationStep, context: Record<string, string>): Promise<string> => {
-        const providerToUse = localProvider; // Use the locally selected provider
-        const aiApiKey = providerToUse === 'gemini' ? apiKeys.gemini : (providerToUse === 'openai' ? apiKeys.openai : apiKeys.claude);
-        const modelToUse = providerToUse === 'gemini' 
-            ? 'gemini-2.5-flash' 
-            : (providerToUse === 'openai' ? 'gpt-4o' : 'claude-3-5-sonnet-20240620'); // Default mappings
+        let providerToUse = localProvider; // Default local provider
+        let modelToUse = providerToUse === 'gemini' 
+            ? 'gemini-2.0-flash' 
+            : (providerToUse === 'openai' ? 'gpt-4o-mini' : 'claude-3-5-sonnet-20240620');
 
-        const prompt = hydratePrompt(step.promptTemplate, context);
+        // Apply Model Override
+        if (step.modelOverride) {
+            modelToUse = step.modelOverride;
+            if (modelToUse.startsWith('gemini')) providerToUse = 'gemini';
+            else if (modelToUse.startsWith('gpt')) providerToUse = 'openai';
+            else if (modelToUse.startsWith('claude')) providerToUse = 'claude';
+        }
+
+        const aiApiKey = providerToUse === 'gemini' ? apiKeys.gemini : (providerToUse === 'openai' ? apiKeys.openai : apiKeys.claude);
+
+        // Smart Replace for Source Override
+        let template = step.promptTemplate;
+        if (step.sourceStepIds && step.sourceStepIds.length > 0) {
+            const combinedOutputs = step.sourceStepIds.map(id => `{{STEP_${id}_OUTPUT}}`).join('\n\n---\n\n');
+            if (template.match(/\{\{STEP_\d+_OUTPUT\}\}/)) {
+                template = template.replace(/\{\{STEP_\d+_OUTPUT\}\}/g, combinedOutputs);
+            } else {
+                template = template.trim() ? `${template}\n\n${combinedOutputs}` : combinedOutputs;
+            }
+        }
+
+        let prompt = hydratePrompt(template, context);
         
+        // Failsafe cho Bước 2: Nếu người dùng xóa sạch mẫu câu lệnh, ép AI phải nghiên cứu thật dài và chi tiết
+        if (step.id === 2 && !template.toLowerCase().includes('nghiên cứu')) {
+             prompt = `Dưới đây là nội dung bạn cần tập trung nghiên cứu sâu. Hãy đóng vai một chuyên gia nghiên cứu và thực hiện chi tiết theo yêu cầu dưới đây. Bạn PHẢI sử dụng công cụ tìm kiếm trên internet để thu thập một lượng lớn dữ kiện thật 100%. \n\nYÊU CẦU BẮT BUỘC:\n- Bài báo cáo phải cực kỳ chi tiết, độ dài tối thiểu 1500 - 2000 từ.\n- Cung cấp số liệu, bằng chứng, bối cảnh lịch sử, và phân tích sâu sắc đa chiều.\n- Tuyệt đối không trả lời ngắn gọn qua loa.\n\nNội dung cần nghiên cứu:\n${prompt}`;
+        }
+
+        // Bắt buộc Bước 6 phải chốt 1 tiêu đề duy nhất để Bước 7 không bị loạn
+        if (step.id === 6) {
+             prompt += `\n\n[YÊU CẦU ĐẶC BIỆT]: Sau khi phân tích và gợi ý, bạn PHẢI CHỌN RA MỘT TIÊU ĐỀ DUY NHẤT XUẤT SẮC NHẤT để hệ thống dùng cho bước thiết kế Metadata tiếp theo. Hãy ghi rõ ở cuối cùng bài viết với định dạng chính xác: "CHỐT TIÊU ĐỀ: [Tiêu đề bạn chọn]".`;
+        }
+
+        // Bắt buộc Bước 8 phải tuân thủ chính xác số lượng hình ảnh
+        if (step.id === 8 && context['TARGET_VIDEO_IMAGE_COUNT']) {
+             prompt += `\n\n[LỆNH GIỚI HẠN TUYỆT ĐỐI]: Kịch bản này có thể rất dài, nhưng bạn CHỈ ĐƯỢC PHÉP TẠO CHÍNH XÁC ${context['TARGET_VIDEO_IMAGE_COUNT']} HÌNH ẢNH. Hãy chọn lọc ra đúng ${context['TARGET_VIDEO_IMAGE_COUNT']} cảnh quan trọng và đắt giá nhất. KHÔNG ĐƯỢC VƯỢT QUÁ HOẶC THẤP HƠN CON SỐ NÀY DƯỚI MỌI HÌNH THỨC!`;
+        }
+
+        // Global Anti-Pause Rule: Đảm bảo AI chạy automation không bao giờ dừng lại hỏi người dùng
+        prompt += `\n\n[QUY TẮC BẮT BUỘC CỦA HỆ THỐNG TỰ ĐỘNG HÓA]: \n1. TUYỆT ĐỐI KHÔNG chia nhỏ câu trả lời. PHẢI xuất TOÀN BỘ nội dung hoàn chỉnh trong MỘT LẦN duy nhất.\n2. KHÔNG BAO GIỜ được dừng lại hỏi người dùng bất kỳ câu hỏi nào (ví dụ: "gõ 1 để tiếp tục", "bạn muốn bao nhiêu hình", "bạn đã sẵn sàng chưa?", v.v.).\n3. Nếu Yêu cầu bị thiếu thông tin hoặc thông số (ví dụ: số lượng, định dạng), bạn PHẢI TỰ ĐỘNG ĐƯA RA QUYẾT ĐỊNH hợp lý nhất và thực hiện ngay lập tức mà KHÔNG ĐƯỢC HỎI LẠI.`;
+
         const MAX_RETRIES = 4;
         const INITIAL_DELAY_MS = 2000;
 
@@ -283,12 +340,32 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
             try {
                 let output = '';
                 if (providerToUse === 'gemini') {
-                    const ai = new GoogleGenAI({ apiKey: aiApiKey });
-                    const response = await ai.models.generateContent({
-                        model: modelToUse,
-                        contents: prompt,
+                    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelToUse}:generateContent?key=${aiApiKey}`;
+                    const payload: any = {
+                        contents: [{ parts: [{ text: prompt }] }]
+                    };
+                    
+                    // Bật tính năng Deep Research (Google Search grounding) cho bước 2
+                    if (step.id === 2) {
+                        payload.tools = [{ google_search: {} }];
+                    }
+                    
+                    const response = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
                     });
-                    output = response.text.trim();
+                    
+                    if (!response.ok) {
+                        const errorData = await response.json().catch(() => ({}));
+                        throw new Error(`Gemini API Error: ${errorData.error?.message || response.statusText}`);
+                    }
+                    
+                    const data = await response.json();
+                    if (!data.candidates?.[0]?.content?.parts?.[0]?.text) {
+                        throw new Error('Gemini API returned an unexpected or empty response format.');
+                    }
+                    output = data.candidates[0].content.parts[0].text.trim();
                 } else if (providerToUse === 'openai') { 
                     const response = await fetch('https://api.openai.com/v1/chat/completions', {
                         method: 'POST',
@@ -376,8 +453,8 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
         const isRerunning = typeof startingStepId === 'number';
 
         if (!isRerunning) {
-            if (!automationInput.viralVideo.transcript.trim() || !automationInput.targetVideo.title.trim()) {
-                showToast(t('toasts.viralInfoAndTargetTitleRequired'), 'info');
+            if (!automationInput.targetVideo.title.trim()) {
+                showToast(t('toasts.targetTitleRequired') || 'Vui lòng cung cấp tiêu đề mục tiêu.', 'info');
                 return;
             }
         }
@@ -401,8 +478,24 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
             if (isResuming) {
                 startingStepIndex = steps.findIndex(step => step.id === pausedAtStep);
             } else {
-                setStepStatus({});
-                setStepOutputs({});
+                // Smart Resume Logic: Tìm bước cuối cùng đã có kết quả
+                let highestCompletedIndex = -1;
+                for (let i = steps.length - 1; i >= 0; i--) {
+                    if (stepOutputs[steps[i].id] && stepOutputs[steps[i].id].trim() !== '') {
+                        highestCompletedIndex = i;
+                        break;
+                    }
+                }
+                
+                // Nếu có bước đã làm và chưa tới bước cuối cùng -> Chạy tiếp từ bước tiếp theo
+                if (highestCompletedIndex !== -1 && highestCompletedIndex < steps.length - 1) {
+                    startingStepIndex = highestCompletedIndex + 1;
+                } else {
+                    // Nếu trống trơn hoặc đã xong tất cả -> Bắt đầu lại từ đầu
+                    setStepStatus({});
+                    setStepOutputs({});
+                    startingStepIndex = 0;
+                }
             }
             setPausedAtStep(null);
         }
@@ -562,37 +655,58 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
             return;
         }
         
-        const step1Output = stepOutputs[1] || '';
-        const creativeOutput = stepOutputs[4] || '';
-        const titlesMatch = creativeOutput.match(/\[TITLES\]\s*([\s\S]*?)(?=\[THUMBNAIL_PROMPTS\]|$)/);
-        const titleOutput = titlesMatch ? titlesMatch[1].trim().split('\n')[0].replace(/^\d+\.\s*/, '') : '';
-        const promptsMatch = creativeOutput.match(/\[THUMBNAIL_PROMPTS\]\s*([\s\S]*)/);
-        const thumbnailPromptOutput = promptsMatch ? promptsMatch[1].trim().split('\n')[0].replace(/^\d+\.\s*/, '') : '';
+        const scriptOutput = stepOutputs[5] || '';
         
-        const distributionOutput = stepOutputs[5] || '';
-        const descriptionMatch = distributionOutput.match(/\[YT_DESCRIPTION\]\s*([\s\S]*?)(?=\s*\[PINNED_COMMENT\]|$)/);
-        const description = descriptionMatch ? descriptionMatch[1].trim() : t('automation.defaultDescription');
+        const creativeOutput = stepOutputs[6] || '';
+        let titleOutput = '';
+        const finalTitleMatch = creativeOutput.match(/CHỐT TIÊU ĐỀ:\s*([^\n]+)/i);
+        if (finalTitleMatch) {
+            titleOutput = finalTitleMatch[1].replace(/["*[\]]/g, '').trim();
+        } else {
+            const titlesMatch = creativeOutput.match(/\[TITLES\]([\s\S]*?)(?=\[[A-Z_]+\]|$)/i);
+            titleOutput = titlesMatch ? titlesMatch[1].trim().split('\n')[0].replace(/^\d+\.\s*/, '').replace(/["*[\]]/g, '') : '';
+        }
+        // Failsafe cho tiêu đề
+        if (!titleOutput && creativeOutput.trim()) {
+            titleOutput = creativeOutput.split('\n')[0].replace(/["*[\]#]/g, '').trim() || 'Tiêu đề chưa xác định';
+        }
 
-        const tagsMatch = distributionOutput.match(/\[VIDEO_TAGS\]\s*([\s\S]*?)(?=\s*=== EXPORT BLOCK ===|\s*$)/);
-        const tagsRaw = tagsMatch ? tagsMatch[1].trim() : '';
-        const tags = tagsRaw.split(',').map(t => t.trim()).filter(Boolean);
-
-        const pinnedCommentMatch = distributionOutput.match(/\[PINNED_COMMENT\]\s*([\s\S]*?)(?=\s*\[COMMUNITY_POST\]|$)/);
-        const pinnedComment = pinnedCommentMatch ? pinnedCommentMatch[1].trim() : '';
-
-        const communityPostMatch = distributionOutput.match(/\[COMMUNITY_POST\]\s*([\s\S]*?)(?=\s*\[FACEBOOK_POST\]|$)/);
-        const communityPost = communityPostMatch ? communityPostMatch[1].trim() : '';
-
-        const facebookPostMatch = distributionOutput.match(/\[FACEBOOK_POST\]\s*([\s\S]*?)(?=\s*\[VIDEO_TAGS\]|$)/);
-        const facebookPost = facebookPostMatch ? facebookPostMatch[1].trim() : '';
+        const promptsMatch = creativeOutput.match(/\[THUMBNAIL_PROMPTS\]([\s\S]*?)(?=\[[A-Z_]+\]|$)/i);
+        const thumbnailPromptOutput = promptsMatch ? promptsMatch[1].trim().split('\n')[0].replace(/^\d+\.\s*/, '').replace(/^[\s*#]+|[\s*#]+$/g, '') : '';
         
-        const voiceoverScriptOutput = stepOutputs[3] || '';
-        const visualPromptsOutput = stepOutputs[6] || '';
-        const promptTableOutput = stepOutputs[7] || '';
-        const seoMetadataOutput = stepOutputs[8] || '';
-        const timecodeMapOutput = stepOutputs[9] || '';
+        const distributionOutput = stepOutputs[7] || '';
+        
+        // Hàm rút trích nội dung siêu linh hoạt
+        const extractSection = (text: string, tags: string[]) => {
+            for (const tag of tags) {
+                const regex = new RegExp(`\\[${tag}\\]([\\s\\S]*?)(?=\\[[A-Z_]+\\]|$)`, 'i');
+                const match = text.match(regex);
+                if (match && match[1].trim()) {
+                    return match[1].replace(/^[\s*#]+|[\s*#]+$/g, '').trim();
+                }
+            }
+            return '';
+        };
 
-        const newProject: Omit<Project, 'id'> = {
+        let description = extractSection(distributionOutput, ['YT_DESCRIPTION', 'MÔ TẢ', 'MÔ TẢ YOUTUBE', 'DESCRIPTION']);
+        const pinnedComment = extractSection(distributionOutput, ['PINNED_COMMENT', 'BÌNH LUẬN', 'BÌNH LUẬN ĐÃ GHIM']);
+        const communityPost = extractSection(distributionOutput, ['COMMUNITY_POST', 'CỘNG ĐỒNG', 'BÀI ĐĂNG CỘNG ĐỒNG']);
+        const facebookPost = extractSection(distributionOutput, ['FACEBOOK_POST', 'FACEBOOK', 'BÀI ĐĂNG FACEBOOK']);
+        
+        const tagsRaw = extractSection(distributionOutput, ['VIDEO_TAGS', 'TAGS', 'THẺ']);
+        const tags = tagsRaw ? tagsRaw.split(',').map(t => t.replace(/^[\s*#]+|[\s*#]+$/g, '').trim()).filter(Boolean) : [];
+
+        // Ultimate Failsafe: Nếu bóc tách thất bại hoàn toàn nhưng có dữ liệu, nhồi hết vào Mô tả để người dùng tự copy
+        if (!description && distributionOutput.trim()) {
+            description = `[HỆ THỐNG KHÔNG THỂ BÓC TÁCH TỰ ĐỘNG - BẠN HÃY TỰ COPY/PASTE NHÉ]\n\n${distributionOutput.trim()}`;
+        } else if (!description) {
+            description = t('automation.defaultDescription');
+        }
+        
+        const promptTableOutput = stepOutputs[8] || '';
+
+        const newProject: Project = {
+            id: rerunProjectId || `local_${Date.now()}`,
             channelId: selectedChannelId,
             projectName: automationInput.targetVideo.title,
             publishDateTime: new Date().toISOString(),
@@ -605,17 +719,18 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
             communityPost: communityPost,
             facebookPost: facebookPost,
             youtubeLink: '',
-            script: step1Output, // Store Step 1 (Outline) output
+            script: scriptOutput,
             thumbnailPrompt: thumbnailPromptOutput,
-            voiceoverScript: voiceoverScriptOutput,
-            visualPrompts: visualPromptsOutput,
+            voiceoverScript: '',
+            visualPrompts: '',
             promptTable: promptTableOutput,
-            timecodeMap: timecodeMapOutput,
+            timecodeMap: '',
             metadata: '',
-            seoMetadata: seoMetadataOutput,
+            seoMetadata: creativeOutput, // Lưu toàn bộ kết quả Bước 6 (Các lựa chọn Tiêu đề & Thumbnail)
             storage: 'local',
         };
-        onOpenProjectModal(newProject as Project);
+        onOpenProjectModal(newProject);
+        setRerunProjectId(null); // Clear the rerun project ID
     };
 
     const handleResetChainProgress = () => {
@@ -639,6 +754,10 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
             keywords: ''
         });
         showToast(t('toasts.resetInputsSuccess'), 'info');
+    };
+
+    const handleOutputChange = (stepId: number, newOutput: string) => {
+        setStepOutputs(prev => ({ ...prev, [stepId]: newOutput }));
     };
 
     const handleUpdateIdeasForChannel = (updatedIdeas: Idea[]) => {
@@ -709,105 +828,20 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        {/* Viral Video Column */}
-                        <div className="space-y-4 p-4 border border-gray-200 dark:border-gray-700 rounded-lg">
-                            <h3 className="font-bold text-lg flex items-center gap-2"><Youtube size={20} className="text-primary" /> {t('automation.viralVideo.title')}</h3>
-                             <div>
-                                <label className="font-semibold text-sm">{t('automation.viralVideo.youtubeLink')}</label>
-                                <div className="flex gap-2 mt-1">
-                                    <input
-                                        type="url"
-                                        value={automationInput.viralVideo.link}
-                                        onChange={(e) => handleInputChange('viralVideo', 'link', e.target.value)}
-                                        placeholder="https://www.youtube.com/watch?v=..."
-                                        className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm"
-                                        disabled={isRunning}
-                                    />
-                                     <button 
-                                        type="button"
-                                        onClick={() => setIsDream100SelectorOpen(true)}
-                                        disabled={!selectedChannelId || isRunning}
-                                        title={t('automation.selectFromDream100')}
-                                        className="p-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 flex-shrink-0"
-                                    >
-                                        <BookOpen size={20} />
-                                    </button>
-                                    <button onClick={() => handleFetchVideoDetails()} disabled={isFetchingDetails || isRunning} className="p-2 bg-primary text-white rounded-md hover:bg-primary-dark disabled:bg-opacity-50 flex-shrink-0">
-                                        {isFetchingDetails ? <Loader size={20} className="animate-spin" /> : <Search size={20} />}
-                                    </button>
-                                </div>
-                            </div>
-                             
-                            <div className="space-y-4">
-                                {details?.thumbnailUrl && (
-                                    <div>
-                                        <img src={details.thumbnailUrl} alt="Video Thumbnail" className="rounded-md w-full aspect-video object-cover" />
-                                    </div>
-                                )}
-                                {details && (
-                                    <>
-                                        <div>
-                                            <label htmlFor="TD_VIRAIL" className="font-semibold text-sm">{t('automation.viralVideo.fetchedTitle')}</label>
-                                            <input
-                                                id="TD_VIRAIL"
-                                                type="text"
-                                                value={details.title}
-                                                readOnly
-                                                className="w-full mt-1 p-2 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label htmlFor="MT_VIRAIL" className="font-semibold text-sm">{t('automation.viralVideo.fetchedDescription')}</label>
-
-                                            <textarea
-                                                id="MT_VIRAIL"
-                                                value={details.description}
-                                                readOnly
-                                                rows={4}
-                                                className="w-full mt-1 p-2 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label htmlFor="TAGS_VIRAIL" className="font-semibold text-sm">{t('automation.viralVideo.fetchedTags')}</label>
-                                            <input
-                                                id="TAGS_VIRAIL"
-                                                type="text"
-                                                value={details.tags.join(', ')}
-                                                readOnly
-                                                className="w-full mt-1 p-2 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md text-sm text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                                            />
-                                        </div>
-                                    </>
-                                )}
-                            </div>
-
-                             <div>
-                                <label className="font-semibold text-sm">{t('automation.viralVideo.transcript')}</label>
-                                <textarea
-                                    value={automationInput.viralVideo.transcript}
-                                    onChange={(e) => handleInputChange('viralVideo', 'transcript', e.target.value)}
-                                    placeholder={t('automation.viralVideo.transcriptPlaceholder')}
-                                    className="w-full mt-1 p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm"
-                                    rows={5}
-                                    disabled={isRunning}
-                                />
-                            </div>
-                        </div>
-
-                        {/* Target Video Column */}
+                    <div className="space-y-6">
+                        {/* Target Video Section */}
                         <div className="space-y-4 p-4 border border-gray-200 dark:border-gray-700 rounded-lg">
                              <h3 className="font-bold text-lg flex items-center gap-2"><Sparkles size={20} className="text-yellow-500" /> {t('automation.targetVideo.title')}</h3>
                             <div>
                                 <label className="font-semibold text-sm">{t('automation.targetVideo.newTitle')}</label>
                                 <div className="flex gap-2 mt-1">
-                                    <input
-                                        type="text"
+                                    <textarea
                                         value={automationInput.targetVideo.title}
                                         onChange={(e) => handleInputChange('targetVideo', 'title', e.target.value)}
                                         placeholder={t('automation.targetVideo.newTitlePlaceholder')}
                                         className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm"
                                         disabled={isRunning}
+                                        rows={3}
                                     />
                                      <button 
                                         type="button"
@@ -822,34 +856,36 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                             </div>
                             <div>
                                 <label className="font-semibold text-sm">{t('automation.targetVideo.nextTitle')}</label>
-                                <input
-                                    type="text"
+                                <textarea
                                     value={automationInput.targetVideo.nextTitle}
                                     onChange={(e) => handleInputChange('targetVideo', 'nextTitle', e.target.value)}
                                     placeholder={t('automation.targetVideo.nextTitlePlaceholder')}
                                     className="w-full mt-1 p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm"
                                     disabled={isRunning}
+                                    rows={3}
                                 />
                             </div>
-                            <div>
-                                <label className="font-semibold text-sm">{t('automation.targetVideo.wordCount')}</label>
-                                <input
-                                    type="number"
-                                    value={automationInput.targetVideo.wordCount}
-                                    onChange={(e) => handleInputChange('targetVideo', 'wordCount', e.target.value)}
-                                    className="w-full mt-1 p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm"
-                                    disabled={isRunning}
-                                />
-                            </div>
-                             <div>
-                                <label className="font-semibold text-sm">{t('automation.targetVideo.imageCount')}</label>
-                                <input
-                                    type="number"
-                                    value={automationInput.targetVideo.imageCount}
-                                    onChange={(e) => handleInputChange('targetVideo', 'imageCount', e.target.value)}
-                                    className="w-full mt-1 p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm"
-                                    disabled={isRunning}
-                                />
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="font-semibold text-sm">{t('automation.targetVideo.wordCount')}</label>
+                                    <input
+                                        type="number"
+                                        value={automationInput.targetVideo.wordCount}
+                                        onChange={(e) => handleInputChange('targetVideo', 'wordCount', e.target.value)}
+                                        className="w-full mt-1 p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm"
+                                        disabled={isRunning}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="font-semibold text-sm">Số lượng Hình ảnh (Bước 8)</label>
+                                    <input
+                                        type="number"
+                                        value={automationInput.targetVideo.imageCount || '40'}
+                                        onChange={(e) => handleInputChange('targetVideo', 'imageCount', e.target.value)}
+                                        className="w-full mt-1 p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm"
+                                        disabled={isRunning}
+                                    />
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -872,27 +908,6 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                         )}
                     </button>
                     
-                    {/* AI Provider Selection for this Run */}
-                    <div className="flex justify-center items-center gap-4 border-t border-b border-gray-200 dark:border-gray-700 py-3">
-                        <span className="text-sm font-semibold text-gray-500">AI Model:</span>
-                        <div className="flex bg-gray-100 dark:bg-gray-800 p-1 rounded-lg">
-                            {(['gemini', 'openai', 'claude'] as AIProvider[]).map((provider) => (
-                                <button
-                                    key={provider}
-                                    onClick={() => !isRunning && setLocalProvider(provider)}
-                                    disabled={isRunning}
-                                    className={`px-4 py-1.5 rounded-md text-sm font-semibold capitalize transition-all ${
-                                        localProvider === provider
-                                            ? 'bg-white dark:bg-dark-card text-primary shadow-sm'
-                                            : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
-                                    }`}
-                                >
-                                    {provider}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
                     <div className="flex justify-center gap-4 pt-2">
                         <button
                             onClick={handleResetChainProgress}
@@ -928,6 +943,9 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                                 onRerun={handleRerun}
                                 step5Inputs={step5Inputs}
                                 onStep5InputChange={handleStep5InputChange}
+                                onOverrideChange={handleOverrideChange}
+                                availableSteps={steps}
+                                onOutputChange={handleOutputChange}
                             />
                             {step.id === 9 && (
                                 <div className="bg-light-card dark:bg-dark-card rounded-b-lg p-4 -mt-2 shadow-md border-t border-gray-200 dark:border-gray-700">

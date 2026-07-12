@@ -8,9 +8,12 @@ interface ProjectCardProps {
     project: Project;
     onSelect: () => void;
     channelMembers: Record<string, User>;
+    selectable?: boolean;
+    selected?: boolean;
+    onToggleSelect?: () => void;
 }
 
-export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelect, channelMembers }) => {
+export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelect, channelMembers, selectable, selected, onToggleSelect }) => {
     const { t, language } = useTranslation();
     const statusOptions = getStatusOptions(t);
     const statusLabel = statusOptions.find(opt => opt.value === project.status)?.label || project.status;
@@ -74,10 +77,17 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelect, cha
 
     return (
         <div
-            onClick={onSelect}
-            className="bg-light-card dark:bg-dark-card rounded-lg shadow-lg overflow-hidden cursor-pointer transform hover:-translate-y-1 transition-transform duration-300 ease-in-out group flex flex-col"
+            onClick={selectable ? onToggleSelect : onSelect}
+            className={`bg-light-card dark:bg-dark-card rounded-lg shadow-lg overflow-hidden cursor-pointer transform hover:-translate-y-1 transition-transform duration-300 ease-in-out group flex flex-col ${selected ? 'ring-4 ring-red-500 ring-offset-2 dark:ring-offset-dark-bg' : ''}`}
         >
             <div className="relative">
+                {selectable && (
+                    <div className="absolute top-2 left-2 z-10 bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-300 dark:border-gray-600 p-1">
+                        <div className={`w-5 h-5 rounded flex items-center justify-center ${selected ? 'bg-red-500' : 'bg-gray-100 dark:bg-gray-700'}`}>
+                            {selected && <Check size={16} className="text-white" />}
+                        </div>
+                    </div>
+                )}
                 {project.thumbnailData ? (
                     <img
                         src={project.thumbnailData}

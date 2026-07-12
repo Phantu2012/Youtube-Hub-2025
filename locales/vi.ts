@@ -15,6 +15,7 @@ const viData = {
     "toggleTheme": "Chuyển đổi giao diện",
     "logout": "Đăng xuất"
   },
+
   "login": {
     "titleLine1": "Trung tâm Video",
     "titleLine2": "YouTube",
@@ -154,6 +155,7 @@ const viData = {
     "manageChannels": "Quản lý Kênh",
     "noProjects": "Chưa có dự án nào",
     "getStarted": "Nhấp vào \"Dự án mới\" để bắt đầu!",
+    "changeStatus": "Chuyển trạng thái",
     "filterByStatus": "Lọc theo Trạng thái",
     "sortBy": "Sắp xếp theo",
     "all": "Tất cả",
@@ -177,7 +179,11 @@ const viData = {
     "missingIndexError": {
         "title": "Thiếu Index",
         "createButton": "Tạo Index"
-    }
+    },
+    "selectMultiple": "Chọn nhiều",
+    "cancelSelection": "Hủy chọn",
+    "deleteSelected": "Xóa đã chọn ({{count}})",
+    "confirmDeleteMultiple": "Bạn có chắc chắn muốn xóa {{count}} dự án đã chọn không?"
   },
   "dashboard": {
       "totalProjects": "Tổng Dự án",
@@ -218,8 +224,8 @@ const viData = {
     "timecodeMapPlaceholder": "Bản đồ timecode do AI tạo...",
     "metadata": "Metadata",
     "metadataPlaceholder": "Lưu trữ ghi chú thêm, dữ liệu JSON, hoặc bất kỳ thông tin liên quan nào khác tại đây...",
-    "seoMetadata": "SEO Metadata",
-    "seoMetadataPlaceholder": "Hồ sơ SEO và metadata FFmpeg do AI tạo...",
+    "seoMetadata": "Kết quả Bước 6 (Tiêu đề & Thumbnail)",
+    "seoMetadataPlaceholder": "Các lựa chọn Tiêu đề và ý tưởng hình thu nhỏ do AI tạo...",
     "description": "Mô tả",
     "tags": "Thẻ (Tags)",
     "addTagPlaceholder": "Thêm thẻ...",
@@ -380,8 +386,8 @@ const viData = {
       "edit_prompt_table": "Sửa Bảng Prompt",
       "view_timecode_map": "Xem Timecode Map",
       "edit_timecode_map": "Sửa Timecode Map",
-      "view_seo_metadata": "Xem SEO Metadata",
-      "edit_seo_metadata": "Sửa SEO Metadata",
+      "view_seo_metadata": "Xem Kết quả Bước 6",
+      "edit_seo_metadata": "Sửa Kết quả Bước 6",
       "view_metadata": "Xem Metadata",
       "edit_metadata": "Sửa Metadata",
       "action_generate_ai_content": "Tạo nội dung AI",
@@ -438,14 +444,17 @@ const viData = {
       "fetchedTags": "Thẻ (tự động)"
     },
     "targetVideo": {
-      "title": "Video Mới Của Bạn",
+      "title": "Video Mục Tiêu (Video bạn muốn làm)",
       "newTitle": "Tiêu đề Video Định làm",
       "newTitlePlaceholder": "VD: Cách nướng bánh mì sourdough hoàn hảo",
-      "nextTitle": "Tiêu đề Video Tiếp theo (Cầu nối)",
+      "wordCount": "Số từ mục tiêu (VD: 3500)",
+      "nextTitle": "Tiêu đề Video Cầu Nối (Gợi ý video tiếp theo)",
       "nextTitlePlaceholder": "Chủ đề cho video tiếp theo...",
-      "wordCount": "Số từ mục tiêu",
       "imageCount": "Số lượng ảnh mục tiêu"
     },
+    "dataSource": "Nguồn:",
+    "aiModel": "Model:",
+    "default": "Mặc định",
     "srtInput": {
       "label": "Nội dung tệp SRT",
       "placeholder": "Dán toàn bộ nội dung của tệp .srt của bạn vào đây...",
@@ -465,7 +474,7 @@ const viData = {
     "expand": "Mở rộng",
     "collapse": "Thu gọn",
     "promptTemplate": "Mẫu câu lệnh (Prompt)",
-    "promptHint": "Bạn có thể chỉnh sửa câu lệnh này. Sử dụng các biến như `{{TARGET_VIDEO_TITLE}}` hoặc `{{VIRAL_VIDEO_TRANSCRIPT}}` để nối các bước.",
+    "promptHint": "Bạn có thể chỉnh sửa câu lệnh này. Hãy giữ nguyên các biến như `{{TARGET_VIDEO_TITLE}}` hoặc `{{STEP_1_OUTPUT}}` để hệ thống tự động điền dữ liệu vào.",
     "output": "Kết quả",
     "copyOutput": "Sao chép kết quả",
     "settings": "Cài đặt",
@@ -478,47 +487,43 @@ const viData = {
     "restoreConfirmButton": "Xác nhận Khôi phục",
     "defaultDescription": "Vui lòng xem lại và chỉnh sửa mô tả được tạo tự động.",
     "step1": {
-      "name": "Phân tích Viral & Tạo dàn ý",
-      "description": "Phân tích cấu trúc của video viral để tạo dàn ý phù hợp cho chủ đề video mới của bạn."
+      "name": "Tạo Prompt Nghiên cứu Chuyên sâu",
+      "description": "Dựa vào Tiêu đề video mục tiêu, AI tạo ra một prompt tối ưu để ra lệnh nghiên cứu lịch sử chuyên sâu."
     },
     "step2": {
-      "name": "Viết kịch bản đầy đủ",
-      "description": "Viết một kịch bản hoàn chỉnh từ dàn ý, phù hợp với giọng văn của kênh và số từ đã chỉ định."
+      "name": "Nghiên cứu Dữ liệu Nguồn",
+      "description": "AI đóng vai trò nhà sử học, lấy prompt từ bước 1 để tổng hợp ra tài liệu nguồn chi tiết, chính xác."
     },
     "step3": {
-      "name": "Biên soạn kịch bản lồng tiếng (VO)",
-      "description": "Biên soạn kịch bản cuối cùng thành định dạng sạch, sẵn sàng cho diễn viên lồng tiếng, loại bỏ ghi chú sản xuất và thêm thương hiệu."
+      "name": "Bước 3: Viết Kịch bản Nội dung",
+      "description": "AI kết hợp Tiêu đề + Tài liệu nghiên cứu để viết ra kịch bản hoàn chỉnh."
     },
     "step4": {
-      "name": "Phân tích Tiêu đề & Thumbnail",
-      "description": "Tạo các tiêu đề và ý tưởng thumbnail hấp dẫn, sau đó phân tích và chọn ra phương án tốt nhất kèm điểm đánh giá."
+      "name": "Kiểm tra An toàn Lịch sử",
+      "description": "Sử dụng một prompt đa mục tiêu để quét kịch bản, chỉ ra các vấn đề về tính chính xác lịch sử, khách quan và an toàn."
     },
     "step5": {
-      "name": "Gói phân phối SEO",
-      "description": "Tạo mô tả, thẻ và bài đăng mạng xã hội, được tự động điền từ bước trước.",
-      "inputsTitle": "Ghi đè thủ công",
-      "finalTitle": "Tiêu đề cuối cùng",
-      "thumbOverlay": "Chữ trên Thumbnail",
+      "name": "Viết lại & Tinh chỉnh Kịch bản",
+      "description": "AI nhận kịch bản gốc và feedback từ Bước 4 để viết lại thành kịch bản cuối cùng an toàn và chất lượng nhất.",
+      "inputsTitle": "Tham số cho video cuối cùng",
+      "finalTitle": "Tiêu đề Chính thức",
+      "thumbOverlay": "Chữ trên Ảnh thu nhỏ (2 dòng)",
       "thumbOverlayL1": "Dòng 1",
       "thumbOverlayL2": "Dòng 2",
-      "nextVideoUrl": "URL Video tiếp theo",
-      "mainKeywords": "Từ khóa chính (3-6, cách nhau bởi dấu phẩy)"
+      "nextVideoUrl": "Link Video Cầu nối (Next Video)",
+      "mainKeywords": "Từ khóa chính (phân cách bằng dấu phẩy)"
     },
     "step6": {
-      "name": "Tạo Prompt hình ảnh minh họa",
-      "description": "Phân tích kịch bản lồng tiếng để tạo một bộ hoàn chỉnh các prompt hình ảnh chân thực cho video."
+      "name": "Tạo Tiêu đề & Thumbnail",
+      "description": "Tạo các lựa chọn tiêu đề và ý tưởng prompt cho ảnh thumbnail, sau đó chọn ra combo tốt nhất."
     },
     "step7": {
-      "name": "Xây dựng bảng Prompt",
-      "description": "Chuyển đổi các prompt hình ảnh từ bước trước thành một bảng và khối CSV có cấu trúc."
+      "name": "Tạo Thành phần Đăng tải",
+      "description": "Tạo Meta Description, Tags, Pinned Comment, và các bài đăng mạng xã hội."
     },
     "step8": {
-      "name": "Tạo SEO & Metadata",
-      "description": "Tạo hồ sơ SEO toàn diện và tệp siêu dữ liệu sẵn sàng cho FFmpeg dựa trên tất cả các bước trước."
-    },
-    "step9": {
-      "name": "Ghép nối Timecode từ SRT",
-      "description": "Đối chiếu các prompt hình ảnh với dấu thời gian hội thoại từ một tệp SRT được cung cấp để tạo danh sách cảnh quay được đồng bộ hóa."
+      "name": "Bảng Tìm kiếm Hình ảnh",
+      "description": "Trích xuất các cảnh quan trọng từ kịch bản cuối và lập bảng từ khóa (Anh/Việt) để tìm kiếm hình ảnh minh họa trên Google."
     }
   },
   "dream100Selector": {
@@ -580,7 +585,9 @@ const viData = {
     "youtubeLinkRequired": "Vui lòng nhập đường dẫn YouTube trước.",
     "fetchVideoDetailsSuccess": "Tải chi tiết video thành công!",
     "fetchVideoDetailsError": "Không thể tải chi tiết video này. Kiểm tra lại đường dẫn và khóa API của bạn.",
+    "channelRequired": "Vui lòng chọn Kênh YouTube trước.",
     "viralInfoAndTargetTitleRequired": "Vui lòng cung cấp bản ghi lời của video viral và tiêu đề mục tiêu.",
+    "targetTitleRequired": "Vui lòng nhập Tiêu đề Video Mục Tiêu.",
     "stepError": "Đã xảy ra lỗi ở bước: {{stepName}}.",
     "stepError500": "Đã xảy ra lỗi nội bộ tạm thời ở bước: {{stepName}}. Vui lòng thử lại sau giây lát.",
     "stepRerunSuccess": "Chạy lại bước '{{stepName}}' thành công!",

@@ -154,112 +154,104 @@ export const DEFAULT_AUTOMATION_STEPS: AutomationStep[] = [
         id: 1,
         name: 'automation.step1.name',
         description: 'automation.step1.description',
-        promptTemplate: `Analyze the provided viral video transcript to understand its structure, pacing, and core message. Extract the key hooks, main points, and the call-to-action. Based on this analysis and my target video title, create a detailed outline for my new video. The outline should adapt the successful structure of the viral video to my new topic.
+        promptTemplate: `ROLE & GOAL
+- Role: "The Deep Research Architect"
+- Goal: Based on the provided video title, create a highly detailed, optimal prompt that will be used to instruct an AI historian to conduct deep research. This research prompt must ask for historical facts, context, key figures, timelines, and verified sources.
 
-**Viral Video Title:**
-{{VIRAL_VIDEO_TITLE}}
+MANDATORY INPUTS
+- Target Video Title (Sử dụng tiêu đề này để sinh prompt nghiên cứu): {{TARGET_VIDEO_TITLE}}
+- Channel DNA (for context/angle): {{CHANNEL_DNA}}
 
-**Viral Video Transcript:**
-{{VIRAL_VIDEO_TRANSCRIPT}}
-
-**My Target Video Title:**
-{{TARGET_VIDEO_TITLE}}
-`
+RULES
+- The output should ONLY be the prompt itself, ready to be sent to another AI.
+- Ensure the prompt demands accuracy, objectivity, and comprehensive coverage of the topic.
+- Do not include any conversational filler.`
     },
     {
         id: 2,
         name: 'automation.step2.name',
         description: 'automation.step2.description',
-        promptTemplate: `Write a complete, engaging YouTube video script of approximately {{TARGET_VIDEO_WORD_COUNT}} words, based on the provided outline. The script must strictly adhere to my Channel DNA for tone, style, and language. Ensure the script is well-paced and conversational.
+        promptTemplate: `Thực hiện một báo cáo nghiên cứu chuyên sâu về chủ đề được cung cấp bên dưới. 
+Hãy sử dụng công cụ tìm kiếm để thu thập thông tin thực tế, bằng chứng xác đáng, số liệu và bối cảnh lịch sử nhằm đảm bảo tính chính xác 100%. 
+Tuyệt đối KHÔNG nghiên cứu về AI hay bản thân bạn. Chỉ tập trung vào chủ đề được yêu cầu dưới đây:
 
-**Channel DNA:**
-{{CHANNEL_DNA}}
-
-**Script Outline from Step 1:**
-{{STEP_1_OUTPUT}}
-
-**Next Video Topic (Optional):**
-{{NEXT_VIDEO_TITLE}}
-
-**Instructions:**
-- Follow the provided outline strictly.
-- Ensure the final script is approximately {{TARGET_VIDEO_WORD_COUNT}} words.
-- If a 'Next Video Topic' is provided, subtly hint at or create a bridge to this topic near the end of the script in the call-to-action section, encouraging viewers to look forward to the next video.
-`
+=== NỘI DUNG CHỦ ĐỀ CẦN NGHIÊN CỨU ===
+{{STEP_1_OUTPUT}}`
     },
     {
         id: 3,
         name: 'automation.step3.name',
         description: 'automation.step3.description',
         promptTemplate: `ROLE & GOAL
-- Role: "The Universal VO Script Compiler".
-- Goal: Based on the provided full script and the Channel DNA, compile a clean, voiceover-only script. The output should be a seamless, spoken-word text ready for a voice actor, completely free of any production notes or technical labels.
+- Role: "The Master Storyteller & Scriptwriter"
+- Goal: Viết một kịch bản video YouTube hoàn chỉnh và hấp dẫn.
 
 MANDATORY INPUTS
-1) The full script is provided below:
-   {{STEP_2_OUTPUT}}
-2) The Channel DNA, which dictates the language, tone, persona, and branding:
-   {{CHANNEL_DNA}}
+- Tiêu đề Video Mục Tiêu (Bắt buộc dùng làm chủ đề chính): {{TARGET_VIDEO_TITLE}}
+- Tài liệu nghiên cứu (Lấy dữ liệu chính xác từ Bước 2): 
+{{STEP_2_OUTPUT}}
+- Target Word Count: Khoảng {{TARGET_VIDEO_WORD_COUNT}} từ.
 
-If the script is missing, respond with:
-INPUT_NEEDED: No script input found.
-
-CONVERSION RULES (UNIVERSAL)
-- Strip all production labels: [ON-SCREEN], [B-ROLL], [SFX], [LOWER-THIRD], [PI], [CALLBACK], [FACT-STRIP], [SOURCE_TAGS], [EQUIV_STRIP], [ANALOGY_STRIP], [QBANK], [SAVE_PROMPT], [VOTE_PROMPT], [COMMIT_PROMPT], [STORY_PROMPT].
-- Convert the *meaning* of any stripped content into natural, spoken language. For example, a fact-strip should become a simple sentence. A source tag should be phrased conversationally (e.g., "According to [Organization Name]...").
-- Strictly adhere to the **Channel DNA** for all stylistic choices:
-    - **Language**: The entire output script must be in the primary language defined in the DNA.
-    - **Persona & Tone**: Adopt the exact persona, tone of voice, and style (e.g., warm, humorous, serious, formal) specified in the DNA.
-    - **Audience Address**: Use the specific way of addressing the audience (e.g., "Hey everyone," "Dear friends," "cô chú, anh chị") as defined in the DNA.
-    - **Branding**: If the Channel DNA specifies a brand name, tagline, or intro/outro, insert it naturally at the beginning, middle, and end of the script.
-    - **Disclaimer**: If the Channel DNA requires a specific disclaimer, insert it at the appropriate point in the script (e.g., before providing advice).
-- Ensure logical flow and pacing, following the structure of the original script.
-
-WORD COUNT (STRICT)
-- Target: Approximately **{{TARGET_VIDEO_WORD_COUNT}}** words.
-- Adhere closely to this target. Condense or slightly expand the content as needed to meet the word count while preserving the core message.
-
-OUTPUT - SINGLE TEXT BLOCK
-Provide only the final, clean, voiceover-only script as a single, continuous block of text. Do not include any headings, labels, or metadata blocks.`
+RULES
+- Kết hợp khéo léo Tiêu đề và Tài liệu nghiên cứu để tạo thành một mạch truyện lôi cuốn.
+- Viết theo văn phong tự nhiên, giữ chân người xem tốt (retention).
+- Không thêm các thông tin sai lệch ngoài tài liệu nghiên cứu.`
     },
     {
         id: 4,
         name: 'automation.step4.name',
         description: 'automation.step4.description',
         promptTemplate: `ROLE & GOAL
-You are a "Creative Content Packager & Analyst". Your goal is to create a viral-ready title and thumbnail concept, and then critically evaluate your own work to select the absolute best option.
+- Role: "The Historical Content Auditor"
+- Goal: Review the provided script against 3 critical safety criteria for historical content: 1) Historical Accuracy, 2) Objectivity/Bias, 3) Cultural Sensitivity.
 
-AUTO-FETCH
-- The full video script is provided below.
-- The viral video title is provided for style reference.
-- The Channel DNA is provided for tone and audience.
+MANDATORY INPUTS
+- Video Script (from Step 3):
+{{STEP_3_OUTPUT}}
+
+RULES
+- Point out any factual errors, biased language, or culturally insensitive framing.
+- If the script passes all checks, respond with "PASS". If there are issues, list them clearly with suggestions for correction.`
+    },
+    {
+        id: 5,
+        name: 'automation.step5.name',
+        description: 'automation.step5.description',
+        promptTemplate: `ROLE & GOAL
+- Role: "The Final Polish Editor"
+- Goal: Rewrite and finalize the video script based on the safety audit feedback.
+
+MANDATORY INPUTS
+- Original Script (from Step 3):
+{{STEP_3_OUTPUT}}
+- Audit Feedback (from Step 4):
+{{STEP_4_OUTPUT}}
+- Channel DNA: {{CHANNEL_DNA}}
+- Target Word Count: Approximately {{TARGET_VIDEO_WORD_COUNT}} words.
+
+RULES
+- If the audit feedback is "PASS", simply output the original script, perhaps with minor flow improvements.
+- If the audit feedback contains corrections, rewrite the relevant sections to fix the issues while maintaining the Channel DNA.
+- Output ONLY the final spoken script, clean and ready for voiceover.`
+    },
+    {
+        id: 6,
+        name: 'automation.step6.name',
+        description: 'automation.step6.description',
+        promptTemplate: `ROLE & GOAL
+You are a "Creative Content Packager". Your goal is to create a viral-ready title and thumbnail concept based on the final script.
+
+MANDATORY INPUTS
+- Final Script:
+{{STEP_5_OUTPUT}}
+- Channel DNA: {{CHANNEL_DNA}}
 
 TASKS
-1.  **Generate 5 Viral Titles:** Based on the script and referencing the style of the viral title, create 5 catchy, SEO-optimized YouTube titles.
-2.  **Generate 3 Thumbnail Prompts:** Based on the script and the best titles, create 3 distinct and compelling prompts for an AI image generator. The prompts should be concise, focus on dynamic visual elements, and be designed to grab attention. The prompts must be in English.
-3.  **Analyze & Select Best Choice:** Review the 5 titles and 3 thumbnail concepts you generated. Select the ONE title and ONE thumbnail concept that are the strongest combination.
-    -   **Criteria for selection:**
-        -   How closely does it match the style and emotional appeal of the reference viral title?
-        -   How well does it align with the specified Channel DNA (tone, audience, style)?
-        -   How high is its potential Click-Through Rate (CTR)?
-    -   From the best thumbnail concept, extract the most impactful text for a two-line overlay.
-4.  **Provide a Confidence Score:** Give your final selection a score out of 100, representing your confidence in its ability to go viral.
+1. Generate 5 Viral Titles: Catchy, SEO-optimized YouTube titles.
+2. Generate 3 Thumbnail Prompts: Distinct, compelling prompts for an AI image generator (in English).
+3. Select the ONE best title and ONE best thumbnail concept.
 
 OUTPUT FORMAT (Strict)
-First, provide the list of 5 titles under the heading "[TITLES]".
-Second, provide the list of 3 thumbnail prompts under the heading "[THUMBNAIL_PROMPTS]".
-Finally, provide your analysis and best choice in a block labeled "[BEST_CHOICE]".
-
-**Full Video Script:**
-{{STEP_2_OUTPUT}}
-
-**Viral Video Title for reference:**
-{{VIRAL_VIDEO_TITLE}}
-
-**Channel DNA for tone and style:**
-{{CHANNEL_DNA}}
-
---- EXAMPLE OUTPUT STRUCTURE ---
 [TITLES]
 1. Title Option 1
 2. Title Option 2
@@ -273,188 +265,72 @@ Finally, provide your analysis and best choice in a block labeled "[BEST_CHOICE]
 3. Prompt Option C
 
 [BEST_CHOICE]
-TITLE: <The single best title from the list above>
-THUMBNAIL_PROMPT: <The single best thumbnail prompt from the list above>
-THUMBNAIL_OVERLAY_L1: <Text for line 1 of the thumbnail overlay>
-THUMBNAIL_OVERLAY_L2: <Text for line 2 of the thumbnail overlay>
+TITLE: <The single best title>
+THUMBNAIL_PROMPT: <The single best thumbnail prompt>
+THUMBNAIL_OVERLAY_L1: <Text for line 1>
+THUMBNAIL_OVERLAY_L2: <Text for line 2>
 CONFIDENCE_SCORE: 95/100
-REASONING: <A brief, 1-2 sentence explanation of why this combination is the best choice based on the criteria.>
-`
-    },
-    {
-        id: 5,
-        name: 'automation.step5.name',
-        description: 'automation.step5.description',
-        promptTemplate: `ROLE & GOAL
-- Role: "The Viral Distribution Finisher"
-- Create a concise, high-CTR publishing package: YouTube Description, Pinned Comment, Community Tab Post, Facebook Post, and Tags. The language and style must match the Channel DNA.
-
-HANDSHAKE - ACKNOWLEDGEMENT REQUIRED
-- If TITLE_FINAL & THUMB_FINAL_OVERLAY are not provided in the input below AND cannot be inferred from Step 4's output -> respond with ONLY this string:
-ACK_NEEDED: Please provide TITLE_FINAL and THUMB_FINAL_OVERLAY (L1/L2).
-
-AUTO-FETCH (Mandatory sources, in order)
-1) The full script is provided below.
-{{STEP_2_OUTPUT}}
-2) The best title and thumbnail concepts are provided from the step below (use them as the final choice unless manual input is provided).
-{{STEP_4_OUTPUT}}
-3) The viral video description is provided for style reference.
-{{VIRAL_VIDEO_DESCRIPTION}}
-4) The Channel DNA is provided for language and tone.
-{{CHANNEL_DNA}}
-- If the script is missing: respond with "INPUT_NEEDED: Script is missing".
-
-INPUTS (This data will override the automated choice from Step 4 if provided)
-- TITLE_FINAL: "{{TITLE_FINAL}}"
-- THUMB_FINAL_OVERLAY: {{THUMB_FINAL_OVERLAY}}
-- VIDEO_URL_NEXT: "{{VIDEO_URL_NEXT}}"
-- TOPIC_MAIN_KEYWORDS (3-6 keywords): {{TOPIC_MAIN_KEYWORDS}}
-
-STYLE & LENGTH GUARDS
-- Use natural, clear language as defined by the Channel DNA. Avoid complex jargon.
-- Description <= 4 lines (<= 320 characters preferred before the fold), with 2-3 hashtags.
-- Pinned comment <= 2 lines, ask an engaging question related to the video.
-- Community Post: 2-3 lines, engaging and asks for audience interaction.
-- Facebook Post: Slightly longer, more personal tone, include the video link placeholder.
-- Tags: 10-15 relevant tags, comma-separated.
-
-OUTPUT FORMAT (Strictly follow this structure)
-[YT_DESCRIPTION]
-<Your description here>
-
-[PINNED_COMMENT]
-<Your pinned comment here>
-
-[COMMUNITY_POST]
-<Your community post here>
-
-[FACEBOOK_POST]
-<Your Facebook post here>
-
-[VIDEO_TAGS]
-<tag1, tag2, tag3, ...>
-`
-    },
-    {
-        id: 6,
-        name: 'automation.step6.name',
-        description: 'automation.step6.description',
-        promptTemplate: `ROLE & GOAL
-- Role: "The Visual Storyboarder"
-- Goal: Based on the Voiceover Script and Channel DNA, generate a list of {{TARGET_VIDEO_IMAGE_COUNT}} distinct, photo-realistic image prompts. These prompts will be used to generate visuals for the video.
-
-MANDATORY INPUTS
-1) Voiceover Script:
-{{STEP_3_OUTPUT}}
-2) Channel DNA (for visual style and cultural context):
-{{CHANNEL_DNA}}
-
-RULES
-- Generate exactly {{TARGET_VIDEO_IMAGE_COUNT}} prompts.
-- Each prompt must be unique and correspond to a segment of the script.
-- Prompts must be in English.
-- The style must be photo-realistic and align with the visual identity defined in the Channel DNA.
-- Describe scenes, characters, actions, and emotions clearly.
-
-OUTPUT FORMAT
-Provide a numbered list of prompts, with each prompt on a new line. Do not include any other text or headings.
-
-Example:
-1. A senior man with a warm smile is looking at his phone, sitting in a cozy living room.
-2. Close-up on a smartphone screen showing a health app with a rising chart.
-3. A doctor in a white coat is kindly explaining something to an elderly couple.
-...`
+REASONING: <Brief explanation>`
     },
     {
         id: 7,
         name: 'automation.step7.name',
         description: 'automation.step7.description',
         promptTemplate: `ROLE & GOAL
-- Role: "The Production Assistant"
-- Goal: Convert the list of visual prompts into a structured, two-column table and a separate CSV block for easy import into other tools.
+- Role: "The Viral Distribution Finisher"
+- Create a concise, high-CTR publishing package: YouTube Description, Pinned Comment, Community Tab Post, Facebook Post, and Tags.
 
-MANDATORY INPUT
-1) Visual Prompts from the previous step:
+MANDATORY INPUTS
+- Final Script:
+{{STEP_5_OUTPUT}}
+- Best Title & Thumbnail concepts:
 {{STEP_6_OUTPUT}}
+- Channel DNA: {{CHANNEL_DNA}}
 
 RULES
-- The table must have two columns: "No." (for the prompt number) and "Prompt" (for the prompt text).
-- The CSV block must be comma-separated, with the first line being the headers: "No.","Prompt".
-- Ensure all prompt text is properly formatted for both the table and the CSV.
+- Description <= 4 lines, with 2-3 hashtags.
+- Pinned comment <= 2 lines, ask an engaging question.
+- Community Post: 2-3 lines, engaging.
+- Facebook Post: Slightly longer, include link placeholder.
+- Tags: 10-15 relevant tags, comma-separated.
 
-OUTPUT FORMAT (Strictly follow this structure)
-[PROMPT_TABLE]
-| No. | Prompt                                                  |
-|-----|---------------------------------------------------------|
-| 1   | <Prompt text 1>                                         |
-| 2   | <Prompt text 2>                                         |
-| ... | ...                                                     |
+OUTPUT FORMAT (Strict)
+[YT_DESCRIPTION]
+<description>
 
-[CSV_BLOCK]
-"No.","Prompt"
-1,"<Prompt text 1>"
-2,"<Prompt text 2>"
-...
-`
+[PINNED_COMMENT]
+<comment>
+
+[COMMUNITY_POST]
+<post>
+
+[FACEBOOK_POST]
+<post>
+
+[VIDEO_TAGS]
+<tags>`
     },
     {
         id: 8,
         name: 'automation.step8.name',
         description: 'automation.step8.description',
         promptTemplate: `ROLE & GOAL
-- Role: "The SEO & Metadata Specialist"
-- Goal: Create a comprehensive SEO profile and an FFmpeg-ready metadata file based on all previously generated assets.
+- Role: "The Visual Historian"
+- Goal: Based on the final script, generate a list of historical scenes/entities and create a table with search terms for finding real historical illustration images on Google.
 
 MANDATORY INPUTS
-- Final Title: {{TITLE_FINAL}}
-- Final Description: Extracted from [YT_DESCRIPTION] in {{STEP_5_OUTPUT}}
-- Final Tags: Extracted from [VIDEO_TAGS] in {{STEP_5_OUTPUT}}
-- Channel DNA: {{CHANNEL_DNA}}
+- Final Script:
+{{STEP_5_OUTPUT}}
 
 RULES
-- SEO Profile: Provide a detailed analysis of the main keywords, secondary keywords, and LSI (Latent Semantic Indexing) keywords. Suggest ideal placement in title, description, and tags.
-- FFmpeg Metadata: Create a metadata block ready to be used with FFmpeg. It should include fields like 'title', 'artist' (from Channel DNA), 'album' (from Channel DNA), 'comment' (the full description), and 'genre' (from Channel DNA).
+- Extract key scenes, figures, or events mentioned in the script.
+- For each item, provide a clear search term in English and Vietnamese that would yield good results on Google Images.
+- Format as a Markdown table.
 
-OUTPUT FORMAT (Strictly follow this structure)
-[SEO_PROFILE]
-- Main Keywords: <comma-separated list>
-- Secondary Keywords: <comma-separated list>
-- LSI Keywords: <comma-separated list>
-- Placement Strategy: <Brief strategy on using the keywords>
-
-[FFMPEG_METADATA]
-;FFMETADATA1
-title={{TITLE_FINAL}}
-artist=<Channel Name from DNA>
-album=<Channel Topic from DNA>
-comment=<Full YouTube Description from Step 5>
-genre=<Channel Niche from DNA>
-`
-    },
-    {
-        id: 9,
-        name: 'automation.step9.name',
-        description: 'automation.step9.description',
-        promptTemplate: `ROLE & GOAL
-- Role: "The Post-Production Coordinator"
-- Goal: Synchronize the visual prompts with the dialogue timestamps from a provided SRT file to create a final, actionable shot list.
-
-MANDATORY INPUTS
-1) Visual Prompts (as a numbered list):
-{{STEP_6_OUTPUT}}
-2) SRT File Content:
-{{SRT_CONTENT}}
-
-RULES
-- Read the SRT content and extract the start/end times and dialogue for each segment.
-- Intelligently map each numbered visual prompt from Step 6 to the most relevant dialogue segment in the SRT file.
-- The final output should be a time-coded list showing when each visual should appear.
-
-OUTPUT FORMAT (Strictly follow this structure, one entry per visual prompt)
-[TIMECODE_MAP]
-1. [00:00:01,234 -> 00:00:05,678] - <Visual Prompt 1 Text>
-2. [00:00:05,912 -> 00:00:10,456] - <Visual Prompt 2 Text>
-...
-`
+OUTPUT FORMAT (Strict)
+[IMAGE_SEARCH_TABLE]
+| No. | Scene/Entity | Search Term (English) | Search Term (Vietnamese) |
+|-----|---|---|---|
+| 1   | ... | ... | ... |`
     }
 ];

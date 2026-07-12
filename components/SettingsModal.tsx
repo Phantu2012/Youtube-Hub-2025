@@ -26,14 +26,41 @@ interface SettingsModalProps {
 
 const models: Record<AIProvider, { value: AIModel, label: string }[]> = {
     gemini: [
-        { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }
+        { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+        { value: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview' },
+        { value: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
+        { value: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+        { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+        { value: 'gemini-2.0-pro-exp-02-05', label: 'Gemini 2.0 Pro Exp' },
+        { value: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+        { value: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro' },
+        { value: 'gemini-1.5-flash', label: 'Gemini 1.5 Flash' }
     ],
     openai: [
+        { value: 'gpt-5.5', label: 'GPT-5.5' },
+        { value: 'gpt-5', label: 'GPT-5' },
+        { value: 'gpt-5-thinking', label: 'GPT-5 Thinking' },
+        { value: 'gpt-4.1', label: 'GPT-4.1' },
+        { value: 'o3-mini', label: 'o3-mini' },
+        { value: 'o1-preview', label: 'o1-preview' },
+        { value: 'o1-mini', label: 'o1-mini' },
         { value: 'gpt-4o', label: 'GPT-4o' },
+        { value: 'gpt-4o-mini', label: 'GPT-4o Mini' },
         { value: 'gpt-4-turbo', label: 'GPT-4 Turbo' },
+        { value: 'gpt-3.5-turbo', label: 'GPT-3.5 Turbo' }
     ],
     claude: [
-        { value: 'claude-3-5-sonnet-20240620', label: 'Claude 3.5 Sonnet' }
+        { value: 'claude-5-fable', label: 'Claude 5 Fable' },
+        { value: 'claude-5-sonnet', label: 'Claude 5 Sonnet' },
+        { value: 'claude-4.8-opus', label: 'Claude 4.8 Opus' },
+        { value: 'claude-4.5-haiku', label: 'Claude 4.5 Haiku' },
+        { value: 'claude-3-7-sonnet-20250219', label: 'Claude 3.7 Sonnet' },
+        { value: 'claude-3-5-sonnet-20241022', label: 'Claude 3.5 Sonnet v2' },
+        { value: 'claude-3-5-sonnet-20240620', label: 'Claude 3.5 Sonnet' },
+        { value: 'claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku' },
+        { value: 'claude-3-opus-20240229', label: 'Claude 3 Opus' },
+        { value: 'claude-3-sonnet-20240229', label: 'Claude 3 Sonnet' },
+        { value: 'claude-3-haiku-20240307', label: 'Claude 3 Haiku' }
     ]
 };
 
