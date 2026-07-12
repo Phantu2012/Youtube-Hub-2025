@@ -312,6 +312,9 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
         }
 
         const aiApiKey = providerToUse === 'gemini' ? apiKeys.gemini : (providerToUse === 'openai' ? apiKeys.openai : apiKeys.claude);
+        if (!aiApiKey) {
+             throw new Error(`API_KEY_MISSING:${providerToUse}`);
+        }
 
         // Smart Replace for Source Override
         let template = step.promptTemplate;
@@ -469,13 +472,6 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                 return;
             }
         }
-        
-        const aiApiKey = localProvider === 'gemini' ? apiKeys.gemini : (localProvider === 'openai' ? apiKeys.openai : apiKeys.claude);
-        if (!aiApiKey) {
-            showToast(t('toasts.aiKeyMissing', { provider: localProvider }), 'error');
-            return;
-        }
-
         stopExecutionRef.current = false;
         setIsStopping(false);
         setIsRunning(true);
@@ -578,13 +574,20 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
 
             } catch (error: any) {
                 console.error(`Error in step ${step.id}:`, error);
-                let errorMessage = t('toasts.stepError', { stepName: t(step.name) });
-                if (error.message && (error.message.includes('500') || error.message.includes('INTERNAL') || error.message.includes('Server error'))) {
-                    errorMessage = t('toasts.stepError500', { stepName: t(step.name) });
-                } else if (error.message && error.message.includes('Claude')) {
-                    errorMessage = `Claude AI Error: ${error.message}`;
+                
+                if (error.message && error.message.startsWith('API_KEY_MISSING:')) {
+                    const missingProvider = error.message.split(':')[1];
+                    showToast(t('toasts.aiKeyMissing', { provider: missingProvider }), 'error');
+                } else {
+                    let errorMessage = t('toasts.stepError', { stepName: t(step.name) });
+                    if (error.message && (error.message.includes('500') || error.message.includes('INTERNAL') || error.message.includes('Server error'))) {
+                        errorMessage = t('toasts.stepError500', { stepName: t(step.name) });
+                    } else if (error.message && error.message.includes('Claude')) {
+                        errorMessage = `Claude AI Error: ${error.message}`;
+                    }
+                    showToast(errorMessage, 'error');
                 }
-                showToast(errorMessage, 'error');
+                
                 setStepStatus(prev => ({ ...prev, [step.id]: AutomationStepStatus.Error }));
                 setIsRunning(false);
                 return;
@@ -643,11 +646,18 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                 showToast(t('toasts.stepRerunSuccess', { stepName: t(step.name) }), 'success');
             } catch (error: any) {
                 console.error(`Error re-running step ${stepIdToRerun}:`, error);
-                let errorMessage = t('toasts.stepError', { stepName: t(steps[stepIndex].name) });
-                if (error.message && (error.message.includes('500') || error.message.includes('INTERNAL') || error.message.includes('Server error'))) {
-                    errorMessage = t('toasts.stepError500', { stepName: t(steps[stepIndex].name) });
+                
+                if (error.message && error.message.startsWith('API_KEY_MISSING:')) {
+                    const missingProvider = error.message.split(':')[1];
+                    showToast(t('toasts.aiKeyMissing', { provider: missingProvider }), 'error');
+                } else {
+                    let errorMessage = t('toasts.stepError', { stepName: t(steps[stepIndex].name) });
+                    if (error.message && (error.message.includes('500') || error.message.includes('INTERNAL') || error.message.includes('Server error'))) {
+                        errorMessage = t('toasts.stepError500', { stepName: t(steps[stepIndex].name) });
+                    }
+                    showToast(errorMessage, 'error');
                 }
-                showToast(errorMessage, 'error');
+                
                 setStepStatus(prev => ({ ...prev, [stepIdToRerun]: AutomationStepStatus.Error }));
             } finally {
                 setIsRunning(false);
