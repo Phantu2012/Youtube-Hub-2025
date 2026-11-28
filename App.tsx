@@ -19,6 +19,7 @@ import { ProjectModal } from './components/ProjectModal';
 import { ShareChannelModal } from './components/ShareChannelModal';
 import { Dream100Modal } from './components/Dream100Modal';
 import { ChannelDashboard } from './components/ChannelDashboard';
+import { ForceDeleteChannelModal } from './components/ForceDeleteChannelModal';
 import { Toast } from './components/Toast';
 import { useTranslation } from './hooks/useTranslation';
 import { DEFAULT_AUTOMATION_STEPS, ALL_PERMISSION_IDS } from './constants';
@@ -118,6 +119,7 @@ const App: React.FC = () => {
     const [isSavingProject, setIsSavingProject] = useState(false);
     const [shareChannel, setShareChannel] = useState<Channel | null>(null);
     const [dream100Channel, setDream100Channel] = useState<Channel | null>(null);
+    const [forceDeleteChannel, setForceDeleteChannel] = useState<Channel | null>(null);
 
     // Toast State
     const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -421,7 +423,10 @@ const App: React.FC = () => {
         if (!user) return;
         const channelProjects = projects.filter(p => p.channelId === channelId);
         if (channelProjects.length > 0) {
-            showToast(t('settings.deleteChannelError'), 'error');
+            // Channel still has projects: require the force-delete password
+            const ch = channels.find(c => c.id === channelId);
+            if (ch && ch.ownerId === user.uid) setForceDeleteChannel(ch);
+            else showToast(t('settings.deleteChannelError'), 'error');
             return;
         }
 
@@ -856,6 +861,19 @@ const App: React.FC = () => {
                     channel={dream100Channel}
                     apiKeys={apiKeys}
                     onUpdate={handleUpdateDream100}
+                />
+            )}
+
+            {forceDeleteChannel && (
+                <ForceDeleteChannelModal
+                    channel={forceDeleteChannel}
+                    projects={projects.filter(p => p.channelId === forceDeleteChannel.id)}
+                    onClose={() => setForceDeleteChannel(null)}
+                    onDeleted={({ projects: n }) => {
+                        const name = forceDeleteChannel.name;
+                        setForceDeleteChannel(null);
+                        showToast(`Đã xóa kênh "${name}" và ${n} video/dự án.`, 'success');
+                    }}
                 />
             )}
 
