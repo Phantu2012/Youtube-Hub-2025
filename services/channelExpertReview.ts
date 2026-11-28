@@ -160,6 +160,28 @@ const callAI = async (provider: AIProvider, model: string, apiKey: string, promp
     return data.content?.map((c: any) => c.text || '').join('') || '';
 };
 
+/** Turns raw provider errors (often JSON blobs) into a short Vietnamese explanation with the fix. */
+export const friendlyAIError = (provider: string, model: string, err: any): string => {
+    let raw = String(err?.message || err || '');
+    try {
+        const j = JSON.parse(raw.slice(raw.indexOf('{')));
+        raw = `${j?.error?.status || ''} ${j?.error?.code || ''} ${j?.error?.message || ''}`.trim() || raw;
+    } catch { /* not JSON */ }
+    const s = raw.toLowerCase();
+    if (provider === 'gemini') {
+        if (s.includes('permission_denied') || s.includes('permission denied') || s.includes('403')) {
+            return 'Gemini từ chối API key (403). Key này không được phép dùng Gemini — thường do key bị giới hạn chỉ cho YouTube Data API. Cách sửa: tạo key Gemini riêng tại aistudio.google.com/apikey rồi dán vào ô Gemini trong Cài đặt (hoặc thêm "Generative Language API" vào API restrictions của key).';
+        }
+        if (s.includes('api key not valid') || s.includes('api_key_invalid')) return 'Gemini API key không đúng. Kiểm tra lại ô Gemini trong Cài đặt.';
+        if (s.includes('not found') || s.includes('404')) return `Model "${model}" không tồn tại hoặc key không dùng được model này. Vào Cài đặt chọn model khác (ví dụ gemini-2.5-flash).`;
+        if (s.includes('resource_exhausted') || s.includes('429') || s.includes('quota')) return 'Gemini báo hết hạn mức (429). Đợi vài phút rồi thử lại, hoặc đổi model/key khác.';
+    }
+    if (s.includes('401') || s.includes('invalid x-api-key') || s.includes('incorrect api key')) return `API key ${provider} không đúng hoặc đã hết hạn. Kiểm tra lại trong Cài đặt.`;
+    if (s.includes('429') || s.includes('rate') || s.includes('quota')) return `${provider} báo vượt giới hạn/hết hạn mức. Đợi vài phút rồi thử lại.`;
+    if (s.includes('model')) return `${provider}: model "${model}" không dùng được (${raw.slice(0, 120)}). Vào Cài đặt chọn model khác.`;
+    return `${provider}: ${raw.slice(0, 200)}`;
+};
+
 export const runExpertReview = async (
     channel: Channel,
     opts: { apiKeys: ApiKeys; provider: AIProvider; model: string; language: string },
@@ -179,7 +201,12 @@ export const runExpertReview = async (
     images.forEach((img, i) => { if (img) thumbs.push({ videoId: tagged[i].v.id, label: tagged[i].label, ...img }); });
 
     const prompt = buildPrompt(channel, opts.language, thumbs);
-    const text = await callAI(opts.provider, opts.model, apiKey, prompt, thumbs);
+    let text = '';
+    try {
+        text = await callAI(opts.provider, opts.model, apiKey, prompt, thumbs);
+    } catch (err: any) {
+        throw new Error(friendlyAIError(opts.provider, opts.model, err));
+    }
     let report: ExpertReviewReport;
     try {
         report = parseReport(text);
