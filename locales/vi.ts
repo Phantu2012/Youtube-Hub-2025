@@ -8,6 +8,7 @@ const viData = {
   "header": {
     "title": "Trung tâm Video YouTube",
     "projects": "Dự án",
+    "channels": "Dashboard kênh",
     "automation": "Tự động hóa",
     "calendar": "Lịch",
     "admin": "Quản trị",

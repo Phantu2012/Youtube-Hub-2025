@@ -18,6 +18,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { ProjectModal } from './components/ProjectModal';
 import { ShareChannelModal } from './components/ShareChannelModal';
 import { Dream100Modal } from './components/Dream100Modal';
+import { ChannelDashboard } from './components/ChannelDashboard';
 import { Toast } from './components/Toast';
 import { useTranslation } from './hooks/useTranslation';
 import { DEFAULT_AUTOMATION_STEPS, ALL_PERMISSION_IDS } from './constants';
@@ -62,7 +63,7 @@ const App: React.FC = () => {
     const [dbError, setDbError] = useState(false);
     
     // View State
-    const [activeView, setActiveView] = useState<'projects' | 'automation' | 'calendar' | 'admin'>('projects');
+    const [activeView, setActiveView] = useState<'projects' | 'channels' | 'automation' | 'calendar' | 'admin'>('projects');
     const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('theme') as 'light' | 'dark') || 'light');
     
     // --- Data State (Split for Safety) ---
@@ -752,6 +753,16 @@ const App: React.FC = () => {
                         />
                     )}
                     
+                    {activeView === 'channels' && (
+                        <ChannelDashboard
+                            channels={channels}
+                            user={user}
+                            youtubeApiKey={apiKeys.youtube || ''}
+                            onOpenSettings={() => setIsSettingsOpen(true)}
+                            showToast={showToast}
+                        />
+                    )}
+
                     {activeView === 'automation' && (
                         <AutomationEngine
                             channels={channels}

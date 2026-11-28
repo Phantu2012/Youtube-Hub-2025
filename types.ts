@@ -117,6 +117,38 @@ export interface Role {
     isDefault?: boolean; // To prevent deletion of 'owner'
 }
 
+// --- Channel Dashboard (live YouTube data) ---
+export interface YtChannelProfile {
+    youtubeChannelId: string;
+    title: string;
+    handle?: string;
+    avatarUrl?: string;
+    bannerUrl?: string;
+    country?: string;
+    publishedAt?: string;
+    uploadsPlaylistId?: string;
+    hiddenSubscriberCount?: boolean;
+    sourceUrl?: string; // channelUrl this profile was resolved from
+}
+
+export interface ChannelVideo {
+    id: string;
+    title: string;
+    thumbnailUrl: string;
+    publishedAt: string; // ISO
+    durationSec: number;
+    views: number;
+    likes: number;
+    comments: number;
+}
+
+export interface ChannelStatsSnapshot {
+    date: string; // YYYY-MM-DD (local)
+    subscriberCount: number;
+    viewCount: number;
+    videoCount: number;
+}
+
 export interface Channel {
     id: string;
     name: string;
@@ -126,6 +158,10 @@ export interface Channel {
     dna: string;
     channelUrl?: string;
     stats?: ChannelStats;
+    ytProfile?: YtChannelProfile;
+    statsUpdatedAt?: string; // ISO time of last successful refresh
+    statsHistory?: ChannelStatsSnapshot[]; // one entry per day
+    recentVideos?: ChannelVideo[]; // latest uploads (max 50)
     dream100Videos?: Dream100Video[];
     ideas?: Idea[];
     automationSteps?: AutomationStep[];

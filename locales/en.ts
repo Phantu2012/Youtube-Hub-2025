@@ -8,6 +8,7 @@ const enData = {
   "header": {
     "title": "YouTube Video Hub",
     "projects": "Projects",
+    "channels": "Channels",
     "automation": "Automation",
     "calendar": "Calendar",
     "admin": "Admin",

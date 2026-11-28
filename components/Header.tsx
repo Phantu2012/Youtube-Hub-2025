@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard } from 'lucide-react';
+import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard, BarChart3 } from 'lucide-react';
 import { User } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 
@@ -10,8 +10,8 @@ interface HeaderProps {
     toggleTheme: () => void;
     onOpenSettings: () => void;
     onLogout: () => void;
-    activeView: 'projects' | 'automation' | 'calendar' | 'admin';
-    setActiveView: (view: 'projects' | 'automation' | 'calendar' | 'admin') => void;
+    activeView: 'projects' | 'channels' | 'automation' | 'calendar' | 'admin';
+    setActiveView: (view: 'projects' | 'channels' | 'automation' | 'calendar' | 'admin') => void;
 }
 
 const NavButton: React.FC<{
@@ -77,6 +77,12 @@ export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpen
                         icon={<LayoutDashboard size={18}/>}
                         isActive={activeView === 'projects'}
                         onClick={() => setActiveView('projects')}
+                    />
+                    <NavButton
+                        label={t('header.channels')}
+                        icon={<BarChart3 size={18}/>}
+                        isActive={activeView === 'channels'}
+                        onClick={() => setActiveView('channels')}
                     />
                     <NavButton
                         label={t('header.automation')}
