@@ -4,6 +4,7 @@ import { ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, Cart
 import { Channel, ChannelVideo } from '../types';
 import { ChannelHealth, isShort, weekdayName } from '../services/channelHealth';
 import { useTranslation } from '../hooks/useTranslation';
+import { ExpertReviewPanel } from './ExpertReviewPanel';
 import { ChannelAvatar, HealthBadge, formatCompact, formatDelta, formatDuration, formatFull, levelStyles, timeAgo, useTr } from './channelDashboardUtils';
 
 interface ChannelDetailProps {
@@ -14,6 +15,10 @@ interface ChannelDetailProps {
     onRefresh: () => void;
     onBack: () => void;
     onOpenSettings: () => void;
+    isReviewing: boolean;
+    reviewError?: string;
+    canReview: boolean;
+    onRunReview: () => void;
 }
 
 type Tab = 'overview' | 'videos' | 'schedule' | 'evaluation';
@@ -29,7 +34,7 @@ const median = (arr: number[]) => {
     return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-export const ChannelDetail: React.FC<ChannelDetailProps> = ({ channel, health, isRefreshing, error, onRefresh, onBack, onOpenSettings }) => {
+export const ChannelDetail: React.FC<ChannelDetailProps> = ({ channel, health, isRefreshing, error, onRefresh, onBack, onOpenSettings, isReviewing, reviewError, canReview, onRunReview }) => {
     const { language } = useTranslation();
     const tr = useTr(language);
     const [tab, setTab] = useState<Tab>('overview');
@@ -118,7 +123,7 @@ export const ChannelDetail: React.FC<ChannelDetailProps> = ({ channel, health, i
         { id: 'overview', label: tr('Tổng quan', 'Overview') },
         { id: 'videos', label: tr(`Video (${videos.length})`, `Videos (${videos.length})`) },
         { id: 'schedule', label: tr('Lịch đăng', 'Upload schedule') },
-        { id: 'evaluation', label: tr('Đánh giá', 'Evaluation') },
+        { id: 'evaluation', label: tr('Đánh giá', 'Evaluation') + (channel.expertReview ? ' ✨' : '') },
     ];
 
     return (
@@ -341,6 +346,15 @@ export const ChannelDetail: React.FC<ChannelDetailProps> = ({ channel, health, i
             {/* EVALUATION */}
             {tab === 'evaluation' && channel.recentVideos && (
                 <div className="space-y-4">
+                    <ExpertReviewPanel
+                        review={channel.expertReview}
+                        isRunning={isReviewing}
+                        error={reviewError}
+                        canRun={canReview}
+                        onRun={onRunReview}
+                        language={language}
+                    />
+                    <h3 className="text-lg font-bold pt-2">{tr('Chấm điểm tự động theo số liệu', 'Automatic data-based scoring')}</h3>
                     <div className={`p-5 rounded-xl bg-light-card dark:bg-dark-card shadow-sm ring-1 ${levelStyles[health.level].ring} flex flex-col sm:flex-row sm:items-center gap-4`}>
                         <div className="text-5xl font-black">{health.score ?? '—'}<span className="text-lg font-semibold text-gray-400">/100</span></div>
                         <div className="text-sm text-gray-600 dark:text-gray-300">

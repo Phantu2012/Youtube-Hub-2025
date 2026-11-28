@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Users, Eye, Video, AlertTriangle, Settings, Clock, TrendingUp, Search } from 'lucide-react';
+import { RefreshCw, Users, Eye, Video, AlertTriangle, Settings, Clock, TrendingUp, Search, Sparkles } from 'lucide-react';
 import { db } from '../firebase';
-import { Channel, User } from '../types';
+import { AIModel, AIProvider, ApiKeys, Channel, User } from '../types';
+import { runExpertReview } from '../services/channelExpertReview';
 import { useTranslation } from '../hooks/useTranslation';
 import { refreshChannelData, mergeSnapshot, stripUndefined } from '../services/channelAnalyticsService';
 import { evaluateChannel } from '../services/channelHealth';
@@ -12,6 +13,9 @@ interface ChannelDashboardProps {
     channels: Channel[];
     user: User;
     youtubeApiKey: string;
+    apiKeys: ApiKeys;
+    selectedProvider: AIProvider;
+    selectedModel: AIModel;
     onOpenSettings: () => void;
     showToast: (message: string, type: 'success' | 'error' | 'info') => void;
 }
@@ -20,7 +24,7 @@ type SortKey = 'attention' | 'subs' | 'growth' | 'name';
 
 const AUTO_REFRESH_AFTER_MS = 6 * 3600 * 1000; // refresh on open if older than 6 hours
 
-export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, user, youtubeApiKey, onOpenSettings, showToast }) => {
+export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, user, youtubeApiKey, apiKeys, selectedProvider, selectedModel, onOpenSettings, showToast }) => {
     const { language } = useTranslation();
     const tr = useTr(language);
 
@@ -33,6 +37,10 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
     const [sortKey, setSortKey] = useState<SortKey>('attention');
     const [query, setQuery] = useState('');
     const autoRan = useRef(false);
+    const [reviewing, setReviewing] = useState<Record<string, boolean>>({});
+    const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
+    const [bulkReview, setBulkReview] = useState<{ done: number; total: number } | null>(null);
+    const aiKey = (apiKeys as any)?.[selectedProvider] || '';
 
     const merged = useMemo(() => channels.map(c => ({ ...c, ...(overrides[c.id] || {}) }) as Channel), [channels, overrides]);
 
@@ -88,6 +96,43 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
         }
     }, [refreshOne, showToast, tr]);
 
+    const reviewOne = useCallback(async (channel: Channel): Promise<boolean> => {
+        setReviewing(r => ({ ...r, [channel.id]: true }));
+        setReviewErrors(e => { const n = { ...e }; delete n[channel.id]; return n; });
+        try {
+            const current = { ...channel, ...(overrides[channel.id] || {}) } as Channel;
+            const review = await runExpertReview(current, { apiKeys, provider: selectedProvider, model: selectedModel, language });
+            setOverrides(o => ({ ...o, [channel.id]: { ...(o[channel.id] || {}), expertReview: review } }));
+            if (channel.ownerId === user.uid) {
+                try {
+                    await db.collection('users').doc(channel.ownerId).collection('channels').doc(channel.id).update({ expertReview: stripUndefined(review) });
+                } catch (err) { console.error('Save expert review failed', err); }
+            }
+            return true;
+        } catch (err: any) {
+            setReviewErrors(e => ({ ...e, [channel.id]: err?.message || String(err) }));
+            return false;
+        } finally {
+            setReviewing(r => ({ ...r, [channel.id]: false }));
+        }
+    }, [overrides, apiKeys, selectedProvider, selectedModel, language, user.uid]);
+
+    const reviewAll = useCallback(async () => {
+        const targets = merged.filter(c => (c.recentVideos?.length || 0) >= 3);
+        if (!targets.length) {
+            showToast(tr('Chưa có kênh nào đủ dữ liệu. Bấm "Cập nhật tất cả" trước.', 'No channel has enough data. Refresh first.'), 'info');
+            return;
+        }
+        setBulkReview({ done: 0, total: targets.length });
+        let ok = 0;
+        for (const c of targets) { // one at a time to stay within AI rate limits
+            if (await reviewOne(c)) ok++;
+            setBulkReview(b => (b ? { ...b, done: b.done + 1 } : b));
+        }
+        setBulkReview(null);
+        showToast(tr(`AI đã đánh giá ${ok}/${targets.length} kênh.`, `AI reviewed ${ok}/${targets.length} channels.`), ok === targets.length ? 'success' : 'info');
+    }, [merged, reviewOne, showToast, tr]);
+
     // Auto-refresh stale channels once when the dashboard opens
     useEffect(() => {
         if (autoRan.current || !youtubeApiKey || channels.length === 0) return;
@@ -132,6 +177,10 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
                 onRefresh={() => refreshOne(selected.channel)}
                 onBack={() => setSelectedId(null)}
                 onOpenSettings={onOpenSettings}
+                isReviewing={!!reviewing[selected.channel.id]}
+                reviewError={reviewErrors[selected.channel.id]}
+                canReview={!!aiKey && (selected.channel.recentVideos?.length || 0) >= 3}
+                onRunReview={() => reviewOne(selected.channel)}
             />
         );
     }
@@ -148,7 +197,18 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
                         {tr('Số liệu công khai từ YouTube. Bấm vào kênh để xem chi tiết và đánh giá.', 'Public YouTube data. Click a channel for details and evaluation.')}
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                        onClick={reviewAll}
+                        disabled={!!bulkReview || !aiKey}
+                        title={!aiKey ? tr('Chưa có API key AI trong Cài đặt', 'No AI API key in Settings') : ''}
+                        className="flex items-center gap-2 px-4 py-2 rounded-lg border border-primary text-primary font-semibold hover:bg-primary/10 disabled:opacity-60"
+                    >
+                        <Sparkles size={18} className={bulkReview ? 'animate-pulse' : ''} />
+                        {bulkReview
+                            ? tr(`AI đang đánh giá ${bulkReview.done}/${bulkReview.total}`, `AI reviewing ${bulkReview.done}/${bulkReview.total}`)
+                            : tr('AI đánh giá tất cả kênh', 'AI review all channels')}
+                    </button>
                     <button
                         onClick={() => refreshMany(merged)}
                         disabled={anyRefreshing || !youtubeApiKey}
@@ -267,6 +327,20 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
                                             {m.daysSinceLastUpload === null ? '—' : m.daysSinceLastUpload === 0 ? tr('hôm nay', 'today') : tr(`${m.daysSinceLastUpload} ngày trước`, `${m.daysSinceLastUpload} days ago`)}
                                         </span></div>
                                 </div>
+
+                                <div className="mt-3 flex items-center gap-1.5 text-xs">
+                                    <Sparkles size={13} className={channel.expertReview ? 'text-primary' : 'text-gray-400'} />
+                                    {reviewing[channel.id]
+                                        ? <span className="text-primary">{tr('AI đang đánh giá…', 'AI reviewing…')}</span>
+                                        : channel.expertReview
+                                            ? <span className="text-gray-600 dark:text-gray-300 line-clamp-2" title={channel.expertReview.report.summary}>
+                                                <b>{tr('AI', 'AI')} {((['titles', 'thumbnails', 'topics', 'consistency'] as const).map(k => channel.expertReview!.report.scores[k]).reduce((a, b) => a + b, 0) / 4).toFixed(1)}/10:</b> {channel.expertReview.report.summary}
+                                              </span>
+                                            : <span className="text-gray-400">{tr('Chưa có đánh giá chuyên gia AI', 'No AI expert review yet')}</span>}
+                                </div>
+                                {reviewErrors[channel.id] && !reviewing[channel.id] && (
+                                    <p className="mt-1 text-xs text-red-500 line-clamp-2" title={reviewErrors[channel.id]}>⚠ AI: {reviewErrors[channel.id]}</p>
+                                )}
 
                                 {errors[channel.id] && (
                                     <p className="mt-2 text-xs text-red-500 line-clamp-2" title={errors[channel.id]}>⚠ {errors[channel.id]}</p>

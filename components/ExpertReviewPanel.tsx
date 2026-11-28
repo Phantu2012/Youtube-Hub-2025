@@ -1,0 +1,148 @@
+import React from 'react';
+import { Sparkles, RefreshCw, CheckCircle2, Wrench, Type, Image as ImageIcon, Lightbulb, ListChecks, Ban, ThumbsUp } from 'lucide-react';
+import { ChannelExpertReview } from '../types';
+import { timeAgo, useTr } from './channelDashboardUtils';
+
+interface Props {
+    review?: ChannelExpertReview;
+    isRunning: boolean;
+    error?: string;
+    canRun: boolean;
+    onRun: () => void;
+    language: string;
+}
+
+const ScoreBar: React.FC<{ label: string; value: number }> = ({ label, value }) => {
+    const color = value >= 7 ? 'bg-green-500' : value >= 5 ? 'bg-yellow-500' : 'bg-red-500';
+    return (
+        <div>
+            <div className="flex justify-between text-sm mb-1"><span>{label}</span><b>{value}/10</b></div>
+            <div className="h-2 rounded bg-light-bg dark:bg-dark-bg overflow-hidden"><div className={`h-full ${color}`} style={{ width: `${value * 10}%` }} /></div>
+        </div>
+    );
+};
+
+const Card: React.FC<{ title: string; icon: React.ReactNode; children: React.ReactNode }> = ({ title, icon, children }) => (
+    <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm">
+        <h3 className="font-semibold flex items-center gap-2 mb-3">{icon}{title}</h3>
+        {children}
+    </div>
+);
+
+const List: React.FC<{ items: string[]; empty?: string }> = ({ items, empty }) =>
+    items.length ? (
+        <ul className="space-y-2 text-sm">{items.map((it, i) => <li key={i} className="pl-3 border-l-2 border-gray-200 dark:border-gray-600">{it}</li>)}</ul>
+    ) : <p className="text-sm text-gray-500">{empty || '—'}</p>;
+
+export const ExpertReviewPanel: React.FC<Props> = ({ review, isRunning, error, canRun, onRun, language }) => {
+    const tr = useTr(language);
+    const r = review?.report;
+
+    return (
+        <div className="space-y-4">
+            <div className="p-5 rounded-xl bg-gradient-to-r from-primary/10 to-purple-500/10 border border-primary/20 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                    <h3 className="text-lg font-bold flex items-center gap-2"><Sparkles size={20} className="text-primary" />{tr('Đánh giá chuyên gia YouTube (AI)', 'YouTube expert review (AI)')}</h3>
+                    <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
+                        {review
+                            ? tr(`Phân tích ${timeAgo(review.createdAt, language)} bằng ${review.provider} · ${review.model} · đã xem ${review.sawThumbnails} thumbnail.`,
+                                 `Analysed ${timeAgo(review.createdAt, language)} with ${review.provider} · ${review.model} · looked at ${review.sawThumbnails} thumbnails.`)
+                            : tr('AI đọc 30 tiêu đề gần nhất kèm số liệu, xem thumbnail của video tốt nhất và kém nhất, rồi đưa ra nhận xét và việc cần làm.',
+                                 'AI reads the last 30 titles with stats, looks at the best and worst thumbnails, and gives concrete recommendations.')}
+                    </p>
+                    {error && <p className="text-sm text-red-500 mt-2">⚠ {error}</p>}
+                </div>
+                <button onClick={onRun} disabled={isRunning || !canRun}
+                        className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-white font-semibold hover:bg-primary-dark disabled:opacity-60 whitespace-nowrap">
+                    {isRunning ? <RefreshCw size={18} className="animate-spin" /> : <Sparkles size={18} />}
+                    {isRunning ? tr('Đang phân tích… (30–90 giây)', 'Analysing… (30–90 s)') : review ? tr('Phân tích lại', 'Re-analyse') : tr('Phân tích bằng AI', 'Analyse with AI')}
+                </button>
+            </div>
+
+            {r && (
+                <>
+                    <div className="grid lg:grid-cols-3 gap-4">
+                        <div className="lg:col-span-2 p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm">
+                            <h3 className="font-semibold mb-2">{tr('Nhận định chung', 'Overall verdict')}</h3>
+                            <p className="text-sm leading-relaxed whitespace-pre-line">{r.summary}</p>
+                        </div>
+                        <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm space-y-3">
+                            <ScoreBar label={tr('Tiêu đề', 'Titles')} value={r.scores.titles} />
+                            <ScoreBar label="Thumbnail" value={r.scores.thumbnails} />
+                            <ScoreBar label={tr('Chủ đề', 'Topics')} value={r.scores.topics} />
+                            <ScoreBar label={tr('Nhịp đăng', 'Consistency')} value={r.scores.consistency} />
+                        </div>
+                    </div>
+
+                    <Card title={tr('Cần cải thiện', 'What to improve')} icon={<Wrench size={18} className="text-yellow-500" />}>
+                        {r.improvements.length ? (
+                            <div className="space-y-3">
+                                {r.improvements.map((it, i) => (
+                                    <div key={i} className="p-3 rounded-lg bg-light-bg dark:bg-dark-bg text-sm">
+                                        <div className="font-semibold">{i + 1}. {it.issue}</div>
+                                        {it.evidence && <div className="text-gray-500 mt-1">{tr('Dẫn chứng', 'Evidence')}: {it.evidence}</div>}
+                                        {it.fix && <div className="mt-1"><span className="text-green-600 dark:text-green-400 font-semibold">→ {tr('Cách sửa', 'Fix')}:</span> {it.fix}</div>}
+                                    </div>
+                                ))}
+                            </div>
+                        ) : <p className="text-sm text-gray-500">—</p>}
+                    </Card>
+
+                    <div className="grid lg:grid-cols-2 gap-4">
+                        <Card title={tr('Tiêu đề', 'Titles')} icon={<Type size={18} className="text-blue-500" />}>
+                            <p className="text-sm mb-3">{r.titles.verdict}</p>
+                            {r.titles.patternsThatWork.length > 0 && (
+                                <>
+                                    <div className="text-xs font-semibold uppercase text-gray-500 mb-1">{tr('Công thức đang hiệu quả', 'Patterns that work')}</div>
+                                    <List items={r.titles.patternsThatWork} />
+                                </>
+                            )}
+                        </Card>
+                        <Card title="Thumbnail" icon={<ImageIcon size={18} className="text-purple-500" />}>
+                            <p className="text-sm mb-3">{r.thumbnails.verdict}</p>
+                            <div className="grid sm:grid-cols-2 gap-3">
+                                <div>
+                                    <div className="text-xs font-semibold uppercase text-green-600 mb-1 flex items-center gap-1"><ThumbsUp size={12} />{tr('Nên làm', 'Do')}</div>
+                                    <List items={r.thumbnails.do} />
+                                </div>
+                                <div>
+                                    <div className="text-xs font-semibold uppercase text-red-500 mb-1 flex items-center gap-1"><Ban size={12} />{tr('Nên tránh', "Don't")}</div>
+                                    <List items={r.thumbnails.dont} />
+                                </div>
+                            </div>
+                        </Card>
+                    </div>
+
+                    {r.titles.rewrites.length > 0 && (
+                        <Card title={tr('Gợi ý viết lại tiêu đề', 'Suggested title rewrites')} icon={<Type size={18} className="text-blue-500" />}>
+                            <div className="space-y-3">
+                                {r.titles.rewrites.map((w, i) => (
+                                    <div key={i} className="text-sm p-3 rounded-lg bg-light-bg dark:bg-dark-bg">
+                                        <div className="text-gray-500 line-through">{w.old}</div>
+                                        <div className="font-semibold mt-1">→ {w.new}</div>
+                                        {w.why && <div className="text-xs text-gray-500 mt-1">{w.why}</div>}
+                                    </div>
+                                ))}
+                            </div>
+                        </Card>
+                    )}
+
+                    <div className="grid lg:grid-cols-3 gap-4">
+                        <Card title={tr('Điểm mạnh', 'Strengths')} icon={<CheckCircle2 size={18} className="text-green-500" />}><List items={r.strengths} /></Card>
+                        <Card title={tr('Chủ đề nên làm tiếp / nên dừng', 'Topics: double down / stop')} icon={<Lightbulb size={18} className="text-yellow-500" />}>
+                            <div className="text-xs font-semibold uppercase text-green-600 mb-1">{tr('Làm tiếp', 'Double down')}</div>
+                            <List items={r.topics.doubleDown} />
+                            <div className="text-xs font-semibold uppercase text-red-500 mt-3 mb-1">{tr('Giảm / dừng', 'Stop')}</div>
+                            <List items={r.topics.stop} />
+                        </Card>
+                        <Card title={tr('Ý tưởng video mới', 'New video ideas')} icon={<Lightbulb size={18} className="text-primary" />}><List items={r.topics.newIdeas} /></Card>
+                    </div>
+
+                    <Card title={tr('Kế hoạch 30 ngày', '30-day action plan')} icon={<ListChecks size={18} className="text-primary" />}>
+                        <ol className="list-decimal pl-5 space-y-1.5 text-sm">{r.actionPlan.map((s, i) => <li key={i}>{s}</li>)}</ol>
+                    </Card>
+                </>
+            )}
+        </div>
+    );
+};

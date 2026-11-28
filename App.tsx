@@ -758,6 +758,9 @@ const App: React.FC = () => {
                             channels={channels}
                             user={user}
                             youtubeApiKey={apiKeys.youtube || ''}
+                            apiKeys={apiKeys}
+                            selectedProvider={selectedProvider}
+                            selectedModel={selectedModel}
                             onOpenSettings={() => setIsSettingsOpen(true)}
                             showToast={showToast}
                         />

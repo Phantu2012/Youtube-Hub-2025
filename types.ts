@@ -149,8 +149,29 @@ export interface ChannelStatsSnapshot {
     videoCount: number;
 }
 
+export interface ExpertReviewReport {
+    summary: string;
+    scores: { titles: number; thumbnails: number; topics: number; consistency: number };
+    strengths: string[];
+    improvements: { issue: string; evidence: string; fix: string }[];
+    titles: { verdict: string; patternsThatWork: string[]; rewrites: { old: string; new: string; why: string }[] };
+    thumbnails: { verdict: string; do: string[]; dont: string[] };
+    topics: { doubleDown: string[]; stop: string[]; newIdeas: string[] };
+    actionPlan: string[];
+}
+
+export interface ChannelExpertReview {
+    createdAt: string; // ISO
+    provider: string;
+    model: string;
+    sawThumbnails: number; // how many thumbnails the AI actually looked at
+    language: string;
+    report: ExpertReviewReport;
+}
+
 export interface Channel {
     id: string;
+    expertReview?: ChannelExpertReview;
     name: string;
     ownerId: string;
     members: Record<string, string>; // maps userId to roleId
