@@ -18,7 +18,18 @@ const apiGet = async (path: string, params: Record<string, string>, apiKey: stri
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
         const reason = data?.error?.errors?.[0]?.reason;
+        const msg: string = data?.error?.message || '';
+        const detailReason: string = data?.error?.details?.find((d: any) => d?.reason)?.reason || '';
         if (reason === 'quotaExceeded') throw new Error('Đã hết hạn mức YouTube API hôm nay (quota). Thử lại sau 14h chiều giờ VN.');
+        if (reason === 'accessNotConfigured' || /has not been used|is disabled/i.test(msg)) {
+            throw new Error('YouTube Data API v3 chưa được bật trong project Google Cloud của key này. Vào Google Cloud → APIs & Services → Library → bật "YouTube Data API v3".');
+        }
+        if (detailReason === 'API_KEY_SERVICE_BLOCKED' || /permission denied|blocked/i.test(msg)) {
+            throw new Error('API key chưa được phép dùng YouTube Data API v3. Vào Google Cloud → Credentials → sửa key → API restrictions: chọn "YouTube Data API v3" → Save.');
+        }
+        if (reason === 'keyInvalid' || /API key not valid/i.test(msg)) {
+            throw new Error('YouTube API key không đúng. Kiểm tra lại key trong Cài đặt.');
+        }
         if (res.status === 400 || res.status === 403) throw new Error(data?.error?.message || 'YouTube API key không hợp lệ hoặc bị giới hạn.');
         throw new Error(data?.error?.message || `YouTube API lỗi ${res.status}`);
     }
