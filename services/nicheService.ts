@@ -10,7 +10,9 @@ const DAY = 86400000;
 export type DurationFilter = 'any' | 'long' | 'medium' | 'short';
 
 export interface NicheQuery {
-    keywords: string;               // comma separated, max 3 used
+    keywords: string;               // comma separated (as typed by the user), max 10 used
+    searchKeywords?: string;        // translated keywords actually sent to YouTube
+    translate?: boolean;            // auto-translate keywords to the target language (default on)
     videoPublishedWithinDays: number;
     regionCode?: string;            // e.g. VN, US
     relevanceLanguage?: string;     // e.g. vi, en
@@ -78,10 +80,12 @@ export const DEFAULT_FILTERS: NicheFilters = {
     maxVideos: 0, format: 'long', monetization: 'any', facelessOnly: false,
 };
 
-export const estimateQuota = (q: NicheQuery) =>
-    Math.min(3, splitKeywords(q.keywords).length || 1) * q.pagesPerKeyword * 100 + Math.ceil(q.maxChannels / 50) + q.maxChannels * 2;
+export const MAX_KEYWORDS = 10;
 
-export const splitKeywords = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean).slice(0, 3);
+export const estimateQuota = (q: NicheQuery) =>
+    Math.min(MAX_KEYWORDS, splitKeywords(q.keywords).length || 1) * q.pagesPerKeyword * 100 + Math.ceil(q.maxChannels / 50) + q.maxChannels * 2;
+
+export const splitKeywords = (s: string) => Array.from(new Set(s.split(/[,;\n]/).map(x => x.trim()).filter(Boolean))).slice(0, MAX_KEYWORDS);
 
 const median = (arr: number[]) => {
     if (!arr.length) return 0;
@@ -234,7 +238,7 @@ export const analyseChannels = async (channelIds: string[], apiKey: string, matc
 
 export const searchNiche = async (q: NicheQuery, apiKey: string, onProgress?: (msg: string) => void, excludeIds: string[] = []): Promise<NicheChannel[]> => {
     if (!apiKey) throw new Error('Chưa có YouTube API key. Vào Cài đặt để nhập.');
-    const keywords = splitKeywords(q.keywords);
+    const keywords = splitKeywords(q.searchKeywords || q.keywords);
     if (!keywords.length) throw new Error('Nhập ít nhất 1 từ khóa ngách.');
     const publishedAfter = new Date(Date.now() - q.videoPublishedWithinDays * DAY).toISOString();
     const counts: Record<string, number> = {};

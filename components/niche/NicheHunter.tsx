@@ -3,7 +3,7 @@ import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Rad
 import { AIModel, AIProvider, ApiKeys, Channel, User } from '../../types';
 import {
     DEFAULT_FILTERS, NicheChannel, analyseChannels, NicheFilters, NicheQuery, applyFilters, estimateQuota, guessFaceless,
-    readCache, searchNiche, similarQueryFor, writeCache, makeHistoryRecord, NicheSearchRecord,
+    splitKeywords, readCache, searchNiche, similarQueryFor, writeCache, makeHistoryRecord, NicheSearchRecord,
 } from '../../services/nicheService';
 import { ChannelKit, checkHandles, generateChannelKit } from '../../services/channelKitService';
 import { KitOptionsModal, KitTab } from './KitTab';
@@ -11,6 +11,8 @@ import { EngineTab, ScriptRequest } from './EngineTab';
 import { IdeasTab } from './IdeasTab';
 import { AutoRunTab } from './AutoRunTab';
 import { LaunchBar } from './LaunchBar';
+import { KeywordInput } from './KeywordInput';
+import { LANGUAGE_NAMES, targetLanguage, translateKeywords } from '../../services/keywordTranslate';
 import { newLaunch } from '../../services/launchService';
 import { Project } from '../../types';
 import { analyseFormula } from '../../services/styleFormulaService';
@@ -92,8 +94,20 @@ export const NicheHunter: React.FC<Props> = (props) => {
     const setQ = (patch: Partial<NicheQuery>) => setQuery(q => { const n = { ...q, ...patch }; localStorage.setItem(QUERY_KEY, JSON.stringify(n)); return n; });
     const setF = (patch: Partial<NicheFilters>) => setFilters(f => { const n = { ...f, ...patch }; localStorage.setItem(FILTER_KEY, JSON.stringify(n)); return n; });
 
-    const run = async (q: NicheQuery, force = false, simOf: NicheChannel | null = null) => {
+    const [translation, setTranslation] = useState<{ from: string[]; to: string[]; lang: string } | null>(null);
+
+    const run = async (input: NicheQuery, force = false, simOf: NicheChannel | null = null) => {
         setError('');
+        let q = input;
+        const lang = targetLanguage(q.relevanceLanguage, q.regionCode);
+        if (q.translate !== false && lang && lang !== 'vi') {
+            try {
+                const from = splitKeywords(q.keywords);
+                const t = await translateKeywords(from, lang, ai);
+                q = { ...q, searchKeywords: t.keywords.join(', ') };
+                setTranslation(t.translated ? { from, to: t.keywords, lang } : null);
+            } catch (e: any) { showToast(e?.message || String(e), 'error'); setTranslation(null); }
+        } else { q = { ...q, searchKeywords: undefined }; setTranslation(null); }
         const cached = !force && readCache(q);
         if (cached) { setResults(cached); showToast('Dùng kết quả đã tìm trong 24 giờ qua (không tốn quota).', 'info'); return cached; }
         setLoading(true);
@@ -269,16 +283,8 @@ export const NicheHunter: React.FC<Props> = (props) => {
                 <>
                     <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm space-y-3">
                         <div className="flex flex-col md:flex-row gap-2">
-                            <div className="relative flex-1">
-                                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                                <input
-                                    value={query.keywords}
-                                    onChange={e => setQ({ keywords: e.target.value })}
-                                    onKeyDown={e => { if (e.key === 'Enter' && !loading) { setSimilarOf(null); setPrevResults(null); run(query); } }}
-                                    placeholder="Từ khóa ngách, tối đa 3, cách nhau dấu phẩy. VD: lịch sử chiến tranh, bí ẩn khảo cổ"
-                                    className={`${inputCls} pl-9`}
-                                />
-                            </div>
+                            <KeywordInput value={query.keywords} disabled={loading} onChange={v => setQ({ keywords: v })}
+                                onSubmit={() => { if (!loading) { setSimilarOf(null); setPrevResults(null); run(query); } }} />
                             <button
                                 onClick={() => { setSimilarOf(null); setPrevResults(null); run(query); }}
                                 disabled={loading || !ytKey}
@@ -305,18 +311,33 @@ export const NicheHunter: React.FC<Props> = (props) => {
                                 </select></label>
                             <label className="space-y-1"><span className="text-xs text-gray-500">Khu vực</span>
                                 <select value={query.regionCode || ''} onChange={e => setQ({ regionCode: e.target.value })} className={inputCls}>
-                                    <option value="">Toàn cầu</option><option value="VN">Việt Nam</option><option value="US">Mỹ</option><option value="GB">Anh</option><option value="IN">Ấn Độ</option><option value="DE">Đức</option><option value="JP">Nhật</option>
+                                    <option value="">Toàn cầu</option><option value="VN">Việt Nam</option><option value="US">Mỹ</option><option value="GB">Anh</option><option value="CA">Canada</option><option value="AU">Úc</option><option value="IN">Ấn Độ</option><option value="DE">Đức</option><option value="FR">Pháp</option><option value="ES">Tây Ban Nha</option><option value="MX">Mexico</option><option value="BR">Brazil</option><option value="JP">Nhật</option><option value="KR">Hàn Quốc</option><option value="ID">Indonesia</option><option value="TH">Thái Lan</option>
                                 </select></label>
                             <label className="space-y-1"><span className="text-xs text-gray-500">Ngôn ngữ</span>
                                 <select value={query.relevanceLanguage || ''} onChange={e => setQ({ relevanceLanguage: e.target.value })} className={inputCls}>
-                                    <option value="">Bất kỳ</option><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option><option value="es">Tây Ban Nha</option><option value="de">Đức</option><option value="ja">Nhật</option>
+                                    <option value="">Theo khu vực</option><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option><option value="es">Tây Ban Nha</option><option value="pt">Bồ Đào Nha</option><option value="fr">Pháp</option><option value="de">Đức</option><option value="ja">Nhật</option><option value="ko">Hàn</option><option value="id">Indonesia</option><option value="hi">Hindi</option>
                                 </select></label>
                             <label className="space-y-1"><span className="text-xs text-gray-500">Độ sâu</span>
                                 <select value={`${query.pagesPerKeyword}-${query.maxChannels}`} onChange={e => { const [p, m] = e.target.value.split('-').map(Number); setQ({ pagesPerKeyword: p as 1 | 2, maxChannels: m }); }} className={inputCls}>
                                     <option value="1-25">Nhanh (25 kênh)</option><option value="1-40">Vừa (40 kênh)</option><option value="2-80">Sâu (80 kênh)</option>
                                 </select></label>
                         </div>
-                        <div className="text-xs text-gray-500">Ước tính tốn khoảng {estimateQuota(query)} / 10.000 quota YouTube mỗi ngày. Kết quả được giữ 24 giờ để tìm lại không tốn quota.</div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+                            <span className={estimateQuota(query) > 2000 ? 'text-yellow-700 dark:text-yellow-300' : ''}>
+                                {splitKeywords(query.keywords).length} từ khóa · ước tính tốn khoảng {estimateQuota(query).toLocaleString('vi-VN')} / 10.000 quota YouTube mỗi ngày (mỗi từ khóa khoảng 100). Kết quả được giữ 24 giờ.
+                            </span>
+                            {targetLanguage(query.relevanceLanguage, query.regionCode) && targetLanguage(query.relevanceLanguage, query.regionCode) !== 'vi' && (
+                                <label className="flex items-center gap-1">
+                                    <input type="checkbox" checked={query.translate !== false} onChange={e => setQ({ translate: e.target.checked })} />
+                                    Tự dịch từ khóa sang {LANGUAGE_NAMES[targetLanguage(query.relevanceLanguage, query.regionCode)] || 'ngôn ngữ đã chọn'}
+                                </label>
+                            )}
+                        </div>
+                        {translation && (
+                            <div className="text-xs p-2 rounded-lg bg-blue-500/10 text-blue-800 dark:text-blue-200">
+                                Đã tìm bằng {LANGUAGE_NAMES[translation.lang] || translation.lang}: {translation.from.map((f, i) => <span key={i} className="mr-2">“{f}” → <b>{translation.to[i]}</b>{i < translation.from.length - 1 ? ';' : ''}</span>)}
+                            </div>
+                        )}
                     </div>
 
                     {showHistory && (
