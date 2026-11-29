@@ -347,7 +347,7 @@ export const draftToProject = (draft: ScriptDraft, lang: 'vi' | 'en', thumbnailD
         tags: pk?.tags || [],
         pinnedComment: pk?.pinnedComment || '',
         communityPost: '', facebookPost: '', youtubeLink: '',
-        script,
+        script: '',                 // only the voiceover copy is stored (same clean text) to save space
         thumbnailPrompt: pk ? `${pk.thumbnailImagePrompt}\n\nCHỮ TRÊN THUMBNAIL: ${pk.thumbLine1} / ${pk.thumbLine2}` : '',
         voiceoverScript: script,
         seoMetadata: pk ? `TIÊU ĐỀ GỢI Ý:\n${pk.titles.map(t => `- ${t.title}`).join('\n')}\n\nCHỮ THUMBNAIL: ${pk.thumbLine1} / ${pk.thumbLine2}${draft.review.length ? `\n\nGHI CHÚ RÀ SOÁT:\n${draft.review.map(r => `- ${r}`).join('\n')}` : ''}` : '',

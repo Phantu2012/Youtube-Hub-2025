@@ -39,7 +39,7 @@ export const EngineStudio: React.FC<Props> = (p) => {
     }, [request, channel.id]);
     const engine = engines.find(e => e.id === engineId) || engines[0] || null;
 
-    const saved = useMemo(() => p.projects.filter(x => x.channelId === channel.id && (x.scriptEngineId || countWords(x.script || '') > 500))
+    const saved = useMemo(() => p.projects.filter(x => x.channelId === channel.id && (x.scriptEngineId || countWords(x.voiceoverScript || x.script || '') > 500))
         .sort((a, b) => String(b.publishDateTime).localeCompare(String(a.publishDateTime))), [p.projects, channel.id]);
 
     const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
@@ -86,7 +86,7 @@ export const EngineStudio: React.FC<Props> = (p) => {
                 <div className="rounded-xl bg-light-card dark:bg-dark-card shadow-sm divide-y divide-gray-100 dark:divide-gray-800">
                     {saved.length === 0 && <p className="p-6 text-sm text-gray-500 text-center">Chưa có kịch bản nào được lưu cho kênh này.</p>}
                     {saved.map(x => {
-                        const w = countWords(x.script || '');
+                        const w = countWords(x.voiceoverScript || x.script || '');
                         return (
                             <button key={x.id} onClick={() => p.onOpenProject(x)} className="w-full flex items-center gap-3 p-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800">
                                 {x.thumbnailData ? <img src={x.thumbnailData} alt="" className="w-24 aspect-video object-cover rounded shrink-0" /> : <div className="w-24 aspect-video rounded bg-gray-200 dark:bg-gray-700 shrink-0" />}
