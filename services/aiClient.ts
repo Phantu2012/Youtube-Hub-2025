@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { AIProvider, ChannelVideo } from '../types';
+import { geminiChain, isRetryableModelError, normalizeModel } from './modelCatalog';
 
 // Shared multimodal AI call (Gemini / OpenAI / Claude) + thumbnail fetching.
 
@@ -50,12 +51,24 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
         else if (json) config.responseMimeType = 'application/json';
         if (opts.maxTokens) config.maxOutputTokens = opts.maxTokens;
         if (opts.youtubeUrl) config.mediaResolution = 'MEDIA_RESOLUTION_LOW';
-        const res = await ai.models.generateContent({
-            model: model && model !== 'default' ? model : 'gemini-2.5-flash',
-            contents: [{ role: 'user', parts }],
-            config,
-        });
-        return res.text || '';
+        // Chosen model first, then current fallbacks (overloaded / retired / out of free quota)
+        let lastErr: any = null;
+        for (const m of geminiChain(model)) {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                try {
+                    const res = await ai.models.generateContent({ model: m, contents: [{ role: 'user', parts }], config });
+                    if (m !== normalizeModel(model, 'gemini')) console.info(`[AI] ${model} không dùng được, đã chuyển sang ${m}`);
+                    return res.text || '';
+                } catch (e: any) {
+                    lastErr = e;
+                    const msg = String(e?.message || e);
+                    if (!isRetryableModelError(msg)) throw e;
+                    if (/503|overloaded|high demand|UNAVAILABLE/i.test(msg) && attempt === 0) { await new Promise(r => setTimeout(r, 2500)); continue; }
+                    break; // next model
+                }
+            }
+        }
+        throw lastErr;
     }
     if (provider === 'openai') {
         const content: any[] = [{ type: 'text', text: prompt }];
@@ -66,7 +79,7 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
         const res = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify({ model: model && model !== 'default' ? model : 'gpt-4o', messages: [{ role: 'user', content }], ...(json ? { response_format: { type: 'json_object' } } : {}), ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}) }),
+            body: JSON.stringify({ model: normalizeModel(model, 'openai'), messages: [{ role: 'user', content }], ...(json ? { response_format: { type: 'json_object' } } : {}), ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}) }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(`OpenAI: ${data?.error?.message || res.status}`);
@@ -87,7 +100,7 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
             'anthropic-dangerous-direct-browser-access': 'true',
             'content-type': 'application/json',
         },
-        body: JSON.stringify({ model: model && model !== 'default' ? model : 'claude-3-5-sonnet-20241022', max_tokens: opts.maxTokens || 8000, messages: [{ role: 'user', content }] }),
+        body: JSON.stringify({ model: normalizeModel(model, 'claude'), max_tokens: opts.maxTokens || 8000, messages: [{ role: 'user', content }] }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(`Claude: ${data?.error?.message || res.status}`);

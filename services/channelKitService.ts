@@ -3,6 +3,7 @@ import { AIProvider, ApiKeys } from '../types';
 import { NicheChannel } from './nicheService';
 import { StyleFormula, formulaToText } from './styleFormulaService';
 import { apiGet } from './channelAnalyticsService';
+import { GEMINI_IMAGE_MODELS } from './modelCatalog';
 import { ThumbImage, blobToBase64, callAI, parseJsonLoose } from './aiClient';
 
 // "Bộ khởi tạo kênh": a full launch kit for a NEW channel inspired by (not copying) a chosen channel.
@@ -297,22 +298,21 @@ export const generateImageRaw = async (p: string, aspect: '1:1' | '16:9', apiKey
     const errors: string[] = [];
     const tryGemini = async () => {
         const ai = new GoogleGenAI({ apiKey: apiKeys.gemini });
-        try {
-            const r: any = await ai.models.generateImages({ model: 'imagen-4.0-generate-001', prompt: p, config: { numberOfImages: 1, aspectRatio: aspect } });
-            const b64 = r?.generatedImages?.[0]?.image?.imageBytes;
-            if (b64) return `data:image/png;base64,${b64}`;
-            errors.push('Imagen không trả về ảnh');
-        } catch (e: any) { errors.push(`Imagen: ${String(e?.message || e).slice(0, 160)}`); }
-        try {
-            const r: any = await ai.models.generateContent({
-                model: 'gemini-2.5-flash-image',
-                contents: [{ role: 'user', parts: [{ text: `${p}\nAspect ratio ${aspect}.` }] }],
-                config: { responseModalities: ['IMAGE', 'TEXT'], imageConfig: { aspectRatio: aspect } } as any,
-            });
-            const part = r?.candidates?.[0]?.content?.parts?.find((x: any) => x.inlineData?.data);
-            if (part) return `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
-            errors.push('Gemini image không trả về ảnh');
-        } catch (e: any) { errors.push(`Gemini image: ${String(e?.message || e).slice(0, 160)}`); }
+        for (const m of GEMINI_IMAGE_MODELS) {
+            try {
+                const r: any = await ai.models.generateContent({
+                    model: m,
+                    contents: [{ role: 'user', parts: [{ text: `${p}\nAspect ratio ${aspect}.` }] }],
+                    config: { responseModalities: ['IMAGE', 'TEXT'], imageConfig: { aspectRatio: aspect } } as any,
+                });
+                const part = r?.candidates?.[0]?.content?.parts?.find((x: any) => x.inlineData?.data);
+                if (part) return `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
+                errors.push(`${m}: không trả về ảnh`);
+            } catch (e: any) {
+                const msg = String(e?.message || e);
+                errors.push(/429|quota|RESOURCE_EXHAUSTED/i.test(msg) ? `${m}: key miễn phí không được tạo ảnh (cần bật thanh toán trong Google AI Studio)` : `${m}: ${msg.slice(0, 120)}`);
+            }
+        }
         return null;
     };
     const tryOpenAI = async () => {

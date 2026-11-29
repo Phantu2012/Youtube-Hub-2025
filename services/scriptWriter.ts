@@ -96,7 +96,7 @@ ${brief ? `Định hướng: ${brief}\n` : ''}Viết báo cáo tư liệu 2000-3
 Không bịa đặt; chi tiết nào không chắc chắn thì ghi "(chưa kiểm chứng)".`;
     if (useGemini) {
         try {
-            const text = await callAI('gemini', 'gemini-2.5-flash', ai.apiKeys.gemini, prompt, [], { json: false, googleSearch: true, maxTokens: 8000 });
+            const text = await callAI('gemini', ai.provider === 'gemini' ? ai.model : 'gemini-3.5-flash', ai.apiKeys.gemini, prompt, [], { json: false, googleSearch: true, maxTokens: 8000 });
             if (countWords(text) > 200) return { text, grounded: true };
         } catch (e) { console.warn('grounded research failed, falling back', e); }
     }

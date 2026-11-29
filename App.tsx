@@ -7,6 +7,7 @@ import { useNicheData } from './components/niche/useWatchlist';
 import { fetchFullVideoDetailsForDream100 } from './services/youtubeService';
 import { ChannelKit, kitToDna } from './services/channelKitService';
 import { ScriptRequest } from './components/niche/EngineTab';
+import { normalizeModel } from './services/modelCatalog';
 import { competitorTopTitles, generateIdeas } from './services/ideaGenerator';
 import { ideaContent } from './components/niche/IdeasTab';
 import { Header } from './components/Header';
@@ -118,7 +119,7 @@ const App: React.FC = () => {
         return stored ? JSON.parse(stored) : { gemini: '', openai: '', claude: '', youtube: '' };
     });
     const [selectedProvider, setSelectedProvider] = useState<AIProvider>(() => (localStorage.getItem('ai-provider') as AIProvider) || 'gemini');
-    const [selectedModel, setSelectedModel] = useState<AIModel>(() => (localStorage.getItem('ai-model') as AIModel) || 'gemini-2.5-flash');
+    const [selectedModel, setSelectedModel] = useState<AIModel>(() => normalizeModel(localStorage.getItem('ai-model') || '', localStorage.getItem('ai-provider') || 'gemini'));
     const [globalAutomationSteps, setGlobalAutomationSteps] = useState<AutomationStep[]>(DEFAULT_AUTOMATION_STEPS);
 
     // Modals State

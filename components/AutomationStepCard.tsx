@@ -1,3 +1,4 @@
+import { GEMINI_MODELS, OPENAI_MODELS, CLAUDE_MODELS } from '../services/modelCatalog';
 import React, { useState, useRef, useEffect } from 'react';
 import { AutomationStep, AutomationStepStatus, ToastMessage } from '../types';
 import { CheckCircle, Loader, XCircle, AlertTriangle, Sparkles, ChevronDown, ClipboardCopy, Settings, Check, RotateCcw, Play, ListVideo, SkipForward } from 'lucide-react';
@@ -198,41 +199,13 @@ export const AutomationStepCard: React.FC<AutomationStepCardProps> = ({ step, st
                         >
                             <option value="default">Mặc định</option>
                             <optgroup label="Gemini">
-                                <option value="gemini-3.5-flash">Gemini 3.5 Flash</option>
-                                <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview</option>
-                                <option value="gemini-3-flash-preview">Gemini 3 Flash Preview</option>
-                                <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite</option>
-                                <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-                                <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
-                                <option value="gemini-2.0-pro-exp-02-05">Gemini 2.0 Pro Exp</option>
-                                <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
-                                <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+                                {GEMINI_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}{m.note ? ` (${m.note})` : ''}</option>)}
                             </optgroup>
                             <optgroup label="OpenAI">
-                                <option value="gpt-5.5">GPT-5.5</option>
-                                <option value="gpt-5">GPT-5</option>
-                                <option value="gpt-5-thinking">GPT-5 Thinking</option>
-                                <option value="gpt-4.1">GPT-4.1</option>
-                                <option value="o3-mini">o3-mini</option>
-                                <option value="o1-preview">o1-preview</option>
-                                <option value="o1-mini">o1-mini</option>
-                                <option value="gpt-4o">GPT-4o</option>
-                                <option value="gpt-4o-mini">GPT-4o Mini</option>
-                                <option value="gpt-4-turbo">GPT-4 Turbo</option>
-                                <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
+                                {OPENAI_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
                             </optgroup>
                             <optgroup label="Claude">
-                                <option value="claude-5-fable">Claude 5 Fable</option>
-                                <option value="claude-5-sonnet">Claude 5 Sonnet</option>
-                                <option value="claude-4.8-opus">Claude 4.8 Opus</option>
-                                <option value="claude-4.5-haiku">Claude 4.5 Haiku</option>
-                                <option value="claude-3-7-sonnet-20250219">Claude 3.7 Sonnet</option>
-                                <option value="claude-3-5-sonnet-20241022">Claude 3.5 Sonnet v2</option>
-                                <option value="claude-3-5-sonnet-20240620">Claude 3.5 Sonnet</option>
-                                <option value="claude-3-5-haiku-20241022">Claude 3.5 Haiku</option>
-                                <option value="claude-3-opus-20240229">Claude 3 Opus</option>
-                                <option value="claude-3-sonnet-20240229">Claude 3 Sonnet</option>
-                                <option value="claude-3-haiku-20240307">Claude 3 Haiku</option>
+                                {CLAUDE_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
                             </optgroup>
                         </select>
                     </div>

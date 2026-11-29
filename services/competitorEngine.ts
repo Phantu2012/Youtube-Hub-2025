@@ -172,7 +172,7 @@ export const fetchTranscript = async (v: CompetitorVideo, apiKeys: ApiKeys, lang
 
     if (apiKeys.gemini) {
         try {
-            const text = await callAI('gemini', 'gemini-2.5-flash', apiKeys.gemini,
+            const text = await callAI('gemini', 'gemini-3.5-flash', apiKeys.gemini,
                 'Chép lại NGUYÊN VĂN toàn bộ lời thoại (lời người dẫn) của video này theo đúng ngôn ngữ gốc, từ đầu đến cuối. Chỉ xuất lời thoại dạng văn bản, mỗi câu một dòng, không thêm mốc thời gian, không bình luận, không tóm tắt.',
                 [], { json: false, youtubeUrl: `https://www.youtube.com/watch?v=${v.id}`, maxTokens: 32000 });
             if (countWords(text) > 100) return { text: text.trim(), source: 'ai' };

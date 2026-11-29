@@ -1,5 +1,6 @@
 
 
+import { geminiChain, isRetryableModelError, normalizeModel } from '../services/modelCatalog';
 import React, { useState, useEffect, useRef } from 'react';
 import { GoogleGenAI } from "@google/genai";
 import { Channel, ChannelDna, Project, ProjectStatus, ToastMessage, AutomationStep, AutomationStepStatus, YouTubeVideoDetails, ApiKeys, AIProvider, AIModel, Idea, Dream100Video } from '../types';
@@ -301,13 +302,11 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
 
     const runSingleStep = async (step: AutomationStep, context: Record<string, string>): Promise<string> => {
         let providerToUse = localProvider; // Default local provider
-        let modelToUse = providerToUse === 'gemini' 
-            ? 'gemini-2.0-flash' 
-            : (providerToUse === 'openai' ? 'gpt-4o-mini' : 'claude-3-5-sonnet-20240620');
+        let modelToUse = normalizeModel(providerToUse === selectedProvider ? selectedModel : 'default', providerToUse);
 
         // Apply Model Override
         if (step.modelOverride) {
-            modelToUse = step.modelOverride;
+            modelToUse = normalizeModel(step.modelOverride, step.modelOverride.startsWith('gpt') ? 'openai' : step.modelOverride.startsWith('claude') ? 'claude' : 'gemini');
             if (modelToUse.startsWith('gemini')) providerToUse = 'gemini';
             else if (modelToUse.startsWith('gpt')) providerToUse = 'openai';
             else if (modelToUse.startsWith('claude')) providerToUse = 'claude';
@@ -406,6 +405,7 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                             'x-api-key': aiApiKey,
                             'anthropic-version': '2023-06-01',
                             'content-type': 'application/json',
+                            'anthropic-dangerous-direct-browser-access': 'true',
                             // NOTE: Browsers will block this by default due to CORS. 
                             // Users typically need a proxy or a browser extension to bypass CORS for direct API calls.
                             // 'anthropic-dangerously-allow-browser': 'true' // Some SDKs use this, raw fetch is strict.
@@ -429,7 +429,13 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
             } catch (error: any) {
                 const errorMessage = String(error.message || '').toUpperCase();
                 // More robust check for retryable server-side errors
+                // Gemini: model retired / overloaded / free quota used up → switch to the next current model
+                if (providerToUse === 'gemini' && isRetryableModelError(errorMessage)) {
+                    const chain = geminiChain(modelToUse);
+                    if (chain[1]) { console.info(`[Automation] ${modelToUse} lỗi, chuyển sang ${chain[1]}`); modelToUse = chain[1]; }
+                }
                 const isRetryable = (
+                    errorMessage.includes('404') || errorMessage.includes('NO LONGER AVAILABLE') ||
                     errorMessage.includes('503') || // Service Unavailable / Overloaded
                     errorMessage.includes('500') || // Internal Server Error
                     errorMessage.includes('429') || // Too Many Requests

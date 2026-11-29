@@ -290,11 +290,7 @@ export interface AutomationStep {
 
 export type AIProvider = 'gemini' | 'openai' | 'claude';
 
-export type AIModel = 
-    | 'gemini-1.5-flash' | 'gemini-1.5-pro' | 'gemini-2.0-flash' | 'gemini-2.0-pro-exp-02-05' | 'gemini-2.5-flash' | 'gemini-3.5-flash' | 'gemini-3.1-flash-lite' | 'gemini-3-flash-preview' | 'gemini-3.1-pro-preview'
-    | 'gpt-3.5-turbo' | 'gpt-4o' | 'gpt-4o-mini' | 'gpt-4-turbo' | 'o1-preview' | 'o1-mini' | 'o3-mini' | 'gpt-5.5' | 'gpt-5' | 'gpt-5-thinking' | 'gpt-4.1'
-    | 'claude-3-haiku-20240307' | 'claude-3-5-haiku-20241022' | 'claude-3-sonnet-20240229' | 'claude-3-5-sonnet-20240620' | 'claude-3-5-sonnet-20241022' | 'claude-3-7-sonnet-20250219' | 'claude-3-opus-20240229' | 'claude-5-fable' | 'claude-5-sonnet' | 'claude-4.5-haiku' | 'claude-4.8-opus'
-    | 'default';
+export type AIModel = string; // see services/modelCatalog.ts for the current list
 
 export interface ApiKeys {
     gemini: string;

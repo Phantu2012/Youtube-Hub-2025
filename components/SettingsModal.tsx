@@ -1,4 +1,5 @@
 
+import { GEMINI_MODELS, OPENAI_MODELS, CLAUDE_MODELS, fetchGeminiTextModels, normalizeModel } from '../services/modelCatalog';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { X, Save, Key, Eye, EyeOff, Info, Bot, Youtube, Sparkles, PlusCircle, Trash2, Link, Loader, Share2, Users, Edit, Check, ClipboardList, ChevronDown, ChevronUp } from 'lucide-react';
 import { ChannelDna, ApiKeys, AIProvider, AIModel, Channel, User, Role, Permission, ChannelLog } from '../types';
@@ -26,43 +27,9 @@ interface SettingsModalProps {
 }
 
 const models: Record<AIProvider, { value: AIModel, label: string }[]> = {
-    gemini: [
-        { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
-        { value: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview' },
-        { value: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
-        { value: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
-        { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-        { value: 'gemini-2.0-pro-exp-02-05', label: 'Gemini 2.0 Pro Exp' },
-        { value: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-        { value: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro' },
-        { value: 'gemini-1.5-flash', label: 'Gemini 1.5 Flash' }
-    ],
-    openai: [
-        { value: 'gpt-5.5', label: 'GPT-5.5' },
-        { value: 'gpt-5', label: 'GPT-5' },
-        { value: 'gpt-5-thinking', label: 'GPT-5 Thinking' },
-        { value: 'gpt-4.1', label: 'GPT-4.1' },
-        { value: 'o3-mini', label: 'o3-mini' },
-        { value: 'o1-preview', label: 'o1-preview' },
-        { value: 'o1-mini', label: 'o1-mini' },
-        { value: 'gpt-4o', label: 'GPT-4o' },
-        { value: 'gpt-4o-mini', label: 'GPT-4o Mini' },
-        { value: 'gpt-4-turbo', label: 'GPT-4 Turbo' },
-        { value: 'gpt-3.5-turbo', label: 'GPT-3.5 Turbo' }
-    ],
-    claude: [
-        { value: 'claude-5-fable', label: 'Claude 5 Fable' },
-        { value: 'claude-5-sonnet', label: 'Claude 5 Sonnet' },
-        { value: 'claude-4.8-opus', label: 'Claude 4.8 Opus' },
-        { value: 'claude-4.5-haiku', label: 'Claude 4.5 Haiku' },
-        { value: 'claude-3-7-sonnet-20250219', label: 'Claude 3.7 Sonnet' },
-        { value: 'claude-3-5-sonnet-20241022', label: 'Claude 3.5 Sonnet v2' },
-        { value: 'claude-3-5-sonnet-20240620', label: 'Claude 3.5 Sonnet' },
-        { value: 'claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku' },
-        { value: 'claude-3-opus-20240229', label: 'Claude 3 Opus' },
-        { value: 'claude-3-sonnet-20240229', label: 'Claude 3 Sonnet' },
-        { value: 'claude-3-haiku-20240307', label: 'Claude 3 Haiku' }
-    ]
+    gemini: GEMINI_MODELS.map(m => ({ value: m.value, label: m.note ? `${m.label} — ${m.note}` : m.label })),
+    openai: OPENAI_MODELS.map(m => ({ value: m.value, label: m.label })),
+    claude: CLAUDE_MODELS.map(m => ({ value: m.value, label: m.note ? `${m.label} — ${m.note}` : m.label })),
 };
 
 const ApiKeyInput: React.FC<{
@@ -103,7 +70,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, u
     const [activeTab, setActiveTab] = useState<'general' | 'channels' | 'roles'>('general');
     const [localApiKeys, setLocalApiKeys] = useState(apiKeys);
     const [localProvider, setLocalProvider] = useState<AIProvider>(selectedProvider);
-    const [localModel, setLocalModel] = useState<AIModel>(selectedModel);
+    const [localModel, setLocalModel] = useState<AIModel>(normalizeModel(selectedModel, selectedProvider));
+    const [geminiLive, setGeminiLive] = useState<string[] | null>(null);
+    const [checkingModels, setCheckingModels] = useState(false);
+    const checkGeminiModels = async () => {
+        if (!localApiKeys.gemini) return;
+        setCheckingModels(true);
+        try { setGeminiLive(await fetchGeminiTextModels(localApiKeys.gemini)); }
+        catch (e: any) { showToast(`Không đọc được danh sách model: ${e?.message || e}`, 'error'); }
+        finally { setCheckingModels(false); }
+    };
     const [editingChannel, setEditingChannel] = useState<Channel | null>(null);
     const [isWizardOpen, setIsWizardOpen] = useState(false);
     const [isAddingChannel, setIsAddingChannel] = useState(false);
@@ -318,9 +294,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, u
                                                     className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md"
                                                 >
                                                     {models[localProvider] && models[localProvider].map(model => (
-                                                        <option key={model.value} value={model.value}>{model.label}</option>
+                                                        <option key={model.value} value={model.value}>{model.label}{localProvider === 'gemini' && geminiLive && !geminiLive.includes(model.value) ? ' (key này không có)' : ''}</option>
+                                                    ))}
+                                                    {localProvider === 'gemini' && geminiLive && geminiLive.filter(m => !models.gemini.some(x => x.value === m) && /^gemini-[\d.]+-(flash|pro)/.test(m)).map(m => (
+                                                        <option key={m} value={m}>{m} (mới phát hiện)</option>
                                                     ))}
                                                 </select>
+                                                {localProvider === 'gemini' && (
+                                                    <div className="mt-1 text-xs text-gray-500 flex items-center gap-2">
+                                                        <button type="button" onClick={checkGeminiModels} disabled={!localApiKeys.gemini || checkingModels} className="underline text-primary disabled:opacity-50">{checkingModels ? 'Đang kiểm tra…' : 'Kiểm tra model với key Gemini'}</button>
+                                                        <span>Nếu model đang chọn quá tải hoặc hết lượt, app tự chuyển sang model dự phòng.</span>
+                                                    </div>
+                                                )}
                                             </div>
                                             <ApiKeyInput
                                                 id="geminiApiKey"
