@@ -22,6 +22,7 @@ interface AutomationEngineProps {
     onUpdateIdeas: (channelId: string, updatedIdeas: Idea[]) => void;
     onUpdateAutomationSteps: (channelId: string, updatedSteps: AutomationStep[]) => void;
     globalAutomationSteps: AutomationStep[];
+    onWriteScript?: (channelId: string, idea: Idea) => void;
 }
 
 interface AutomationInput {
@@ -49,7 +50,7 @@ interface Step5Inputs {
 type StepSettings = Record<number, Record<string, string | number>>;
 
 
-export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, onOpenProjectModal, showToast, apiKeys, selectedProvider, selectedModel, onUpdateIdeas, onUpdateAutomationSteps, globalAutomationSteps }) => {
+export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, onOpenProjectModal, showToast, apiKeys, selectedProvider, selectedModel, onUpdateIdeas, onUpdateAutomationSteps, globalAutomationSteps, onWriteScript }) => {
     const { t } = useTranslation();
     const [selectedChannelId, setSelectedChannelId] = useLocalStorage<string>('automation-selected-channel', '');
     const selectedChannel = channels.find(c => c.id === selectedChannelId);
@@ -1015,6 +1016,7 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                     onUpdateIdeas={handleUpdateIdeasForChannel}
                     onSelectAsMain={handleSelectIdeaAsMain}
                     onSelectAsNext={handleSelectIdeaAsNext}
+                    onWriteScript={onWriteScript ? (idea) => { setIsIdeaBankOpen(false); onWriteScript(selectedChannel.id, idea); } : undefined}
                     showToast={showToast}
                 />
             )}

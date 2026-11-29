@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RefreshCw, Loader, Trash2, Flame, Plus, CheckCheck, FlaskConical, ExternalLink, Rocket } from 'lucide-react';
+import { RefreshCw, Loader, Trash2, Flame, Plus, CheckCheck, FlaskConical, ExternalLink, Rocket, Cpu } from 'lucide-react';
 import { NicheData } from './useWatchlist';
 import { BREAKOUT_RATIO, BREAKOUT_WINDOW_DAYS, WatchedChannel, resolveChannelInput } from '../../services/watchlistService';
 import { analyseChannels } from '../../services/nicheService';
@@ -10,6 +10,7 @@ interface Props {
     ytKey: string;
     showToast: (message: string, type: 'success' | 'error' | 'info') => void;
     onFormula: (channelId: string) => void;
+    onOldFormula?: (channelId: string) => void;
     busyIds: Record<string, string>;
     onKit: (channelId: string) => void;
 }
@@ -124,8 +125,8 @@ export const WatchlistTab: React.FC<Props> = ({ data, ytKey, showToast, onFormul
                                             ) : '—'}
                                         </td>
                                         <td className="p-3 whitespace-nowrap text-right">
-                                            <button onClick={() => onFormula(w.id)} disabled={!!busyIds[w.id]} title="Phân tích công thức" className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50">
-                                                {busyIds[w.id] ? <Loader size={16} className="animate-spin" /> : <FlaskConical size={16} />}
+                                            <button onClick={() => onFormula(w.id)} disabled={!!busyIds[w.id]} title="Tạo bộ máy kịch bản từ kênh này" className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50 text-primary">
+                                                {busyIds[w.id] ? <Loader size={16} className="animate-spin" /> : <Cpu size={16} />}
                                             </button>
                                             <button onClick={() => onKit(w.id)} title="Lập kênh mới từ ngách này" className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-primary">
                                                 <Rocket size={16} />

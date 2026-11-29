@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, Users, Video, Calendar, DollarSign, EyeOff, Bookmark, BookmarkCheck, Layers, FlaskConical, Star, ExternalLink, Loader, Rocket } from 'lucide-react';
+import { Eye, Users, Video, Calendar, DollarSign, EyeOff, Bookmark, BookmarkCheck, Layers, FlaskConical, Star, ExternalLink, Loader, Rocket, Cpu } from 'lucide-react';
 import { Channel } from '../../types';
 import { NicheChannel } from '../../services/nicheService';
 import { ChannelAvatar, formatCompact } from '../channelDashboardUtils';
@@ -91,7 +91,7 @@ export const NicheChannelCard: React.FC<CardProps> = ({ c, watched, busy, onWatc
                     {busy === 'similar' ? <Loader size={16} className="animate-spin" /> : <Layers size={16} />}Kênh tương tự
                 </button>
                 <button onClick={onFormula} disabled={!!busy} className="py-2 flex flex-col items-center gap-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50">
-                    {busy === 'formula' ? <Loader size={16} className="animate-spin" /> : <FlaskConical size={16} />}Công thức
+                    {busy === 'formula' ? <Loader size={16} className="animate-spin" /> : <Cpu size={16} />}Bộ máy KB
                 </button>
                 <button onClick={onDream100} className="py-2 flex flex-col items-center gap-0.5 hover:bg-gray-100 dark:hover:bg-gray-800">
                     <Star size={16} />Dream 100

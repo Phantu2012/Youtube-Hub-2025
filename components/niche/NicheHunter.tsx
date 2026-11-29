@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Radar, FlaskConical, Bell, X, ArrowLeft, Rocket, History, Trash2, FolderOpen } from 'lucide-react';
+import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Radar, FlaskConical, Bell, X, ArrowLeft, Rocket, History, Trash2, FolderOpen, Cpu } from 'lucide-react';
 import { AIModel, AIProvider, ApiKeys, Channel, User } from '../../types';
 import {
     DEFAULT_FILTERS, NicheChannel, analyseChannels, NicheFilters, NicheQuery, applyFilters, estimateQuota, guessFaceless,
@@ -7,6 +7,8 @@ import {
 } from '../../services/nicheService';
 import { ChannelKit, checkHandles, generateChannelKit } from '../../services/channelKitService';
 import { KitOptionsModal, KitTab } from './KitTab';
+import { EngineTab, ScriptRequest } from './EngineTab';
+import { Project } from '../../types';
 import { analyseFormula } from '../../services/styleFormulaService';
 import { friendlyAIError } from '../../services/channelExpertReview';
 import { NicheData } from './useWatchlist';
@@ -28,6 +30,10 @@ interface Props {
     onAddIdeas: (channel: Channel, ideas: { title: string; content: string }[]) => Promise<void>;
     onAppendDna: (channel: Channel, text: string) => Promise<void>;
     onCreateChannelFromKit: (kit: ChannelKit, nameIndex: number) => Promise<string | null>;
+    scriptRequest: ScriptRequest | null;
+    onScriptRequestHandled: () => void;
+    onOpenProject: (p: Project) => void;
+    onIdeaDone: (channelId: string, ideaId: string) => void;
 }
 
 const DEFAULT_QUERY: NicheQuery = {
@@ -39,7 +45,7 @@ const QUERY_KEY = 'ytbhub-niche-query';
 const FILTER_KEY = 'ytbhub-niche-filters';
 const load = <T,>(k: string, d: T): T => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return d; } };
 
-type Tab = 'find' | 'watch' | 'formula' | 'kit';
+type Tab = 'find' | 'watch' | 'engine' | 'formula' | 'kit';
 
 const inputCls = 'w-full p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm';
 
@@ -68,6 +74,9 @@ export const NicheHunter: React.FC<Props> = (props) => {
     const [kitBusy, setKitBusy] = useState(false);
     const [kitProgress, setKitProgress] = useState('');
     const [showHistory, setShowHistory] = useState(false);
+    const [engineCompetitor, setEngineCompetitor] = useState<string | null>(null);
+    const openEngineBuilder = (id: string) => { setEngineCompetitor(null); setTimeout(() => setEngineCompetitor(id), 0); setTab('engine'); };
+    React.useEffect(() => { if (props.scriptRequest) setTab('engine'); }, [props.scriptRequest]);
 
     const ownChannels = useMemo(() => channels, [channels]);
     const ownYtIds = useMemo(() => channels.map(c => c.ytProfile?.youtubeChannelId).filter(Boolean) as string[], [channels]);
@@ -194,6 +203,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
     const tabs: { id: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
         { id: 'find', label: 'Tìm ngách', icon: <Radar size={16} /> },
         { id: 'watch', label: `Theo dõi đối thủ (${data.watchlist.length})`, icon: <Bell size={16} />, badge: data.unseen },
+        { id: 'engine', label: `Bộ máy kịch bản (${data.engines.length})`, icon: <Cpu size={16} /> },
         { id: 'formula', label: `Công thức & ý tưởng (${data.formulas.length})`, icon: <FlaskConical size={16} /> },
         { id: 'kit', label: `Bộ khởi tạo kênh (${data.kits.length})`, icon: <Rocket size={16} /> },
     ];
@@ -362,7 +372,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                         {visible.map(c => (
                             <NicheChannelCard key={c.id} c={c} watched={watchedIds.has(c.id)} busy={busy[c.id]}
-                                onWatch={() => toggleWatch(c)} onSimilar={() => findSimilar(c)} onFormula={() => doFormula(c)} onDream100={() => setDreamFor(c)} onKit={() => openKit(c)} />
+                                onWatch={() => toggleWatch(c)} onSimilar={() => findSimilar(c)} onFormula={() => openEngineBuilder(c.id)} onDream100={() => setDreamFor(c)} onKit={() => openKit(c)} />
                         ))}
                     </div>
                     {results.length > 0 && visible.length === 0 && !loading && (
@@ -373,7 +383,8 @@ export const NicheHunter: React.FC<Props> = (props) => {
 
             {tab === 'watch' && (
                 <WatchlistTab data={data} ytKey={ytKey} showToast={showToast}
-                    onFormula={async (id) => {
+                    onFormula={(id) => openEngineBuilder(id)}
+                    onOldFormula={async (id) => {
                         const r = results.find(x => x.id === id);
                         if (r) return doFormula(r);
                         setBusy(b => ({ ...b, [id]: 'formula' }));
@@ -382,6 +393,13 @@ export const NicheHunter: React.FC<Props> = (props) => {
                         finally { setBusy(b => { const n = { ...b }; delete n[id]; return n; }); }
                     }}
                     busyIds={busy} onKit={(id) => openKit(id)} />
+            )}
+
+            {tab === 'engine' && (
+                <EngineTab data={data} channels={channels} canManageChannel={canManageChannel} results={results}
+                    apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel} showToast={showToast}
+                    request={props.scriptRequest} onRequestHandled={props.onScriptRequestHandled}
+                    onOpenProject={props.onOpenProject} onIdeaDone={props.onIdeaDone} initialCompetitorId={engineCompetitor} />
             )}
 
             {tab === 'formula' && (

@@ -27,18 +27,33 @@ export const fetchThumb = async (v: ChannelVideo): Promise<{ mime: string; base6
 };
 
 
-export const callAI = async (provider: AIProvider, model: string, apiKey: string, prompt: string, thumbs: ThumbImage[]): Promise<string> => {
+export interface CallOptions {
+    json?: boolean;          // default true (structured answers)
+    googleSearch?: boolean;  // Gemini only: ground the answer with Google Search
+    maxTokens?: number;
+    youtubeUrl?: string;     // Gemini only: let the model read a public YouTube video
+}
+
+export const callAI = async (provider: AIProvider, model: string, apiKey: string, prompt: string, thumbs: ThumbImage[], opts: CallOptions = {}): Promise<string> => {
+    const json = opts.json !== false;
     if (provider === 'gemini') {
         const ai = new GoogleGenAI({ apiKey });
-        const parts: any[] = [{ text: prompt }];
+        const parts: any[] = [];
+        if (opts.youtubeUrl) parts.push({ fileData: { fileUri: opts.youtubeUrl, mimeType: 'video/mp4' } });
+        parts.push({ text: prompt });
         thumbs.forEach((t, i) => {
             parts.push({ text: `Ảnh ${i + 1}: ${t.label}` });
             parts.push({ inlineData: { mimeType: t.mime, data: t.base64 } });
         });
+        const config: any = {};
+        if (opts.googleSearch) config.tools = [{ googleSearch: {} }];
+        else if (json) config.responseMimeType = 'application/json';
+        if (opts.maxTokens) config.maxOutputTokens = opts.maxTokens;
+        if (opts.youtubeUrl) config.mediaResolution = 'MEDIA_RESOLUTION_LOW';
         const res = await ai.models.generateContent({
             model: model && model !== 'default' ? model : 'gemini-2.5-flash',
             contents: [{ role: 'user', parts }],
-            config: { responseMimeType: 'application/json' },
+            config,
         });
         return res.text || '';
     }
@@ -51,7 +66,7 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
         const res = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify({ model: model && model !== 'default' ? model : 'gpt-4o', messages: [{ role: 'user', content }], response_format: { type: 'json_object' } }),
+            body: JSON.stringify({ model: model && model !== 'default' ? model : 'gpt-4o', messages: [{ role: 'user', content }], ...(json ? { response_format: { type: 'json_object' } } : {}), ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}) }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(`OpenAI: ${data?.error?.message || res.status}`);
@@ -72,7 +87,7 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
             'anthropic-dangerous-direct-browser-access': 'true',
             'content-type': 'application/json',
         },
-        body: JSON.stringify({ model: model && model !== 'default' ? model : 'claude-3-5-sonnet-20241022', max_tokens: 8000, messages: [{ role: 'user', content }] }),
+        body: JSON.stringify({ model: model && model !== 'default' ? model : 'claude-3-5-sonnet-20241022', max_tokens: opts.maxTokens || 8000, messages: [{ role: 'user', content }] }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(`Claude: ${data?.error?.message || res.status}`);

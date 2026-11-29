@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Idea, IdeaStatus, ToastMessage } from '../types';
-import { X, Plus, Trash2, Send, CornerDownLeft, FileText } from 'lucide-react';
+import { X, Plus, Trash2, Send, CornerDownLeft, FileText, PenLine } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import { getIdeaStatusOptions, IDEA_STATUS_COLORS } from '../constants';
 
@@ -11,10 +11,11 @@ interface IdeaBankModalProps {
     onUpdateIdeas: (updatedIdeas: Idea[]) => void;
     onSelectAsMain: (title: string) => void;
     onSelectAsNext: (title: string) => void;
+    onWriteScript?: (idea: Idea) => void;
     showToast: (message: string, type: ToastMessage['type']) => void;
 }
 
-export const IdeaBankModal: React.FC<IdeaBankModalProps> = ({ isOpen, onClose, ideas, onUpdateIdeas, onSelectAsMain, onSelectAsNext, showToast }) => {
+export const IdeaBankModal: React.FC<IdeaBankModalProps> = ({ isOpen, onClose, ideas, onUpdateIdeas, onSelectAsMain, onSelectAsNext, onWriteScript, showToast }) => {
     const { t } = useTranslation();
     const [newIdeaInput, setNewIdeaInput] = useState('');
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -178,6 +179,15 @@ export const IdeaBankModal: React.FC<IdeaBankModalProps> = ({ isOpen, onClose, i
                                     <div className="p-4 flex items-center justify-between hover:bg-light-bg/50 dark:hover:bg-dark-bg/50">
                                         <div className="flex-1 font-medium mr-4">{idea.title}</div>
                                         <div className="flex items-center gap-2 md:gap-4">
+                                            {onWriteScript && (
+                                                <button
+                                                    onClick={() => onWriteScript(idea)}
+                                                    title="Viết kịch bản bằng Bộ máy kịch bản"
+                                                    className="flex items-center gap-1 px-3 py-1.5 rounded-md bg-primary text-white text-sm font-semibold hover:bg-primary-dark whitespace-nowrap"
+                                                >
+                                                    <PenLine size={14} /> Viết kịch bản
+                                                </button>
+                                            )}
                                             <button 
                                                 onClick={() => setEditingContentId(editingContentId === idea.id ? null : idea.id)} 
                                                 title={t('ideaBankModal.actions.editContent')} 

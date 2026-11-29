@@ -6,6 +6,7 @@ import { NicheHunter } from './components/niche/NicheHunter';
 import { useNicheData } from './components/niche/useWatchlist';
 import { fetchFullVideoDetailsForDream100 } from './services/youtubeService';
 import { ChannelKit, kitToDna } from './services/channelKitService';
+import { ScriptRequest } from './components/niche/EngineTab';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
 import { PendingApprovalScreen } from './components/PendingApprovalScreen';
@@ -715,6 +716,24 @@ const App: React.FC = () => {
     );
 
     const nicheData = useNicheData(user?.uid, apiKeys.youtube || '');
+    const [scriptRequest, setScriptRequest] = useState<ScriptRequest | null>(null);
+
+    const handleWriteScriptFromIdea = (channelId: string, idea: Idea) => {
+        setScriptRequest({ channelId, title: idea.title, brief: idea.content || '', ideaId: idea.id });
+        setActiveView('niche');
+    };
+
+    const handleIdeaDone = async (channelId: string, ideaId: string) => {
+        const channel = channels.find(c => c.id === channelId);
+        if (!channel || !getPermissionsForChannel(channelId).includes('manage_channel_settings')) return;
+        try {
+            const ref = db.collection('users').doc(channel.ownerId).collection('channels').doc(channelId);
+            const snap = await ref.get();
+            const ideas: Idea[] = (snap.data()?.ideas as Idea[]) || [];
+            if (!ideas.some(i => i.id === ideaId)) return;
+            await ref.update({ ideas: ideas.map(i => i.id === ideaId ? { ...i, status: IdeaStatus.Done } : i) });
+        } catch (e) { console.warn('mark idea done failed', e); }
+    };
 
     const handleNicheAddToDream100 = async (channel: Channel, videoUrl: string) => {
         if (!getPermissionsForChannel(channel.id).includes('manage_channel_settings')) throw new Error('Bạn không có quyền sửa Dream 100 của kênh này.');
@@ -895,6 +914,10 @@ const App: React.FC = () => {
                             onAddIdeas={handleNicheAddIdeas}
                             onAppendDna={handleNicheAppendDna}
                             onCreateChannelFromKit={handleCreateChannelFromKit}
+                            scriptRequest={scriptRequest}
+                            onScriptRequestHandled={() => setScriptRequest(null)}
+                            onOpenProject={(p) => { setEditingProject(p); setIsProjectModalOpen(true); }}
+                            onIdeaDone={handleIdeaDone}
                         />
                     )}
 
@@ -914,6 +937,7 @@ const App: React.FC = () => {
                             onUpdateIdeas={handleUpdateIdeas}
                             onUpdateAutomationSteps={handleUpdateAutomationSteps}
                             globalAutomationSteps={globalAutomationSteps}
+                            onWriteScript={handleWriteScriptFromIdea}
                         />
                     )}
                     

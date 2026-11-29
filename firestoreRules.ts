@@ -72,6 +72,9 @@ service cloud.firestore {
     match /users/{userId}/channel_kits/{itemId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
+    match /users/{userId}/script_engines/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
 
     // ===== System settings =====
     match /system_settings/{settingId} {

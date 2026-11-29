@@ -272,7 +272,7 @@ export const kitToDna = (k: ChannelKit, nameIndex = 0): string => {
 
 // ---------- image generation (optional) ----------
 
-const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+export const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
 
 /** Scales + centre-crops an image to exactly w x h and returns a PNG data URL. */
 export const fitToSize = async (dataUrl: string, w: number, h: number): Promise<string> => {
@@ -287,13 +287,9 @@ export const fitToSize = async (dataUrl: string, w: number, h: number): Promise<
     return canvas.toDataURL('image/png');
 };
 
-/** Generates the avatar or banner with Gemini (Imagen, then Gemini image model) or OpenAI. Returns PNG data URL at YouTube size. */
-export const generateKitImage = async (kind: 'avatar' | 'banner', k: ChannelKit, apiKeys: ApiKeys, preferred: AIProvider): Promise<string> => {
-    const p = kind === 'avatar' ? k.avatar.promptGeneral : `${k.banner.promptGeneral}${k.banner.bannerText ? ` The banner text reads "${k.banner.bannerText}"${k.banner.tagline ? ` with tagline "${k.banner.tagline}"` : ''}, placed inside the central safe area.` : ''}`;
-    const size = kind === 'avatar' ? AVATAR_SIZE : BANNER_SIZE;
-    const aspect = kind === 'avatar' ? '1:1' : '16:9';
+/** Generates one image (Imagen → Gemini image → OpenAI, in preferred order). Returns a data URL (not resized). */
+export const generateImageRaw = async (p: string, aspect: '1:1' | '16:9', apiKeys: ApiKeys, preferred: AIProvider): Promise<string> => {
     const errors: string[] = [];
-
     const tryGemini = async () => {
         const ai = new GoogleGenAI({ apiKey: apiKeys.gemini });
         try {
@@ -319,7 +315,7 @@ export const generateKitImage = async (kind: 'avatar' | 'banner', k: ChannelKit,
             const res = await fetch('https://api.openai.com/v1/images/generations', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKeys.openai}` },
-                body: JSON.stringify({ model: 'gpt-image-1', prompt: p, size: kind === 'avatar' ? '1024x1024' : '1536x1024', n: 1 }),
+                body: JSON.stringify({ model: 'gpt-image-1', prompt: p, size: aspect === '1:1' ? '1024x1024' : '1536x1024', n: 1 }),
             });
             const d = await res.json();
             if (!res.ok) { errors.push(`OpenAI: ${d?.error?.message || res.status}`); return null; }
@@ -327,13 +323,20 @@ export const generateKitImage = async (kind: 'avatar' | 'banner', k: ChannelKit,
             return b64 ? `data:image/png;base64,${b64}` : (d?.data?.[0]?.url || null);
         } catch (e: any) { errors.push(`OpenAI: ${String(e?.message || e).slice(0, 160)}`); return null; }
     };
-
     const order = preferred === 'openai' ? [tryOpenAI, tryGemini] : [tryGemini, tryOpenAI];
     for (const fn of order) {
         if ((fn === tryGemini && !apiKeys.gemini) || (fn === tryOpenAI && !apiKeys.openai)) continue;
         const url = await fn();
-        if (url) return fitToSize(url, size.w, size.h);
+        if (url) return url;
     }
-    if (!apiKeys.gemini && !apiKeys.openai) throw new Error('Tạo ảnh cần API key Gemini hoặc OpenAI trong Cài đặt. Anh vẫn có thể dùng prompt ở trên với Midjourney/Gemini/ChatGPT.');
+    if (!apiKeys.gemini && !apiKeys.openai) throw new Error('Tạo ảnh cần API key Gemini hoặc OpenAI trong Cài đặt. Anh vẫn có thể dùng prompt với Midjourney/Gemini/ChatGPT.');
     throw new Error(`Không tạo được ảnh. ${errors.join(' | ')}`);
+};
+
+/** Generates the avatar or banner at YouTube size. */
+export const generateKitImage = async (kind: 'avatar' | 'banner', k: ChannelKit, apiKeys: ApiKeys, preferred: AIProvider): Promise<string> => {
+    const p = kind === 'avatar' ? k.avatar.promptGeneral : `${k.banner.promptGeneral}${k.banner.bannerText ? ` The banner text reads "${k.banner.bannerText}"${k.banner.tagline ? ` with tagline "${k.banner.tagline}"` : ''}, placed inside the central safe area.` : ''}`;
+    const size = kind === 'avatar' ? AVATAR_SIZE : BANNER_SIZE;
+    const url = await generateImageRaw(p, kind === 'avatar' ? '1:1' : '16:9', apiKeys, preferred);
+    return fitToSize(url, size.w, size.h);
 };

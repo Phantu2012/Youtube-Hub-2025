@@ -4,6 +4,7 @@ import { StoreMode, createUserStore } from '../../services/nicheStore';
 import { WatchedChannel, mergeWatch, needsRefresh, refreshWatchlist, unseenAlertCount } from '../../services/watchlistService';
 import { HISTORY_MAX, NicheChannel, NicheSearchRecord, NicheSearchResults } from '../../services/nicheService';
 import { ChannelKit } from '../../services/channelKitService';
+import { ScriptEngine } from '../../services/competitorEngine';
 import { StyleFormula } from '../../services/styleFormulaService';
 
 /** Competitor watchlist + saved formulas for the signed-in user (auto refresh every 12 h). */
@@ -15,6 +16,8 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
     const kitStore = useMemo(() => uid ? createUserStore<ChannelKit>(db, uid, 'channel_kits') : null, [uid]);
     const [history, setHistory] = useState<NicheSearchRecord[]>([]);
     const [kits, setKits] = useState<ChannelKit[]>([]);
+    const engineStore = useMemo(() => uid ? createUserStore<ScriptEngine>(db, uid, 'script_engines') : null, [uid]);
+    const [engines, setEngines] = useState<ScriptEngine[]>([]);
     const [watchlist, setWatchlist] = useState<WatchedChannel[]>([]);
     const [formulas, setFormulas] = useState<StyleFormula[]>([]);
     const [mode, setMode] = useState<StoreMode>('cloud');
@@ -24,20 +27,21 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
     const autoDone = useRef(false);
 
     useEffect(() => {
-        if (!watchStore || !formulaStore || !historyStore || !kitStore) return;
+        if (!watchStore || !formulaStore || !historyStore || !kitStore || !engineStore) return;
         let cancelled = false;
         (async () => {
-            const [w, f, h, k] = await Promise.all([watchStore.load(), formulaStore.load(), historyStore.load(), kitStore.load()]);
+            const [w, f, h, k, e] = await Promise.all([watchStore.load(), formulaStore.load(), historyStore.load(), kitStore.load(), engineStore.load()]);
             if (cancelled) return;
             setWatchlist(w.items);
             setFormulas(f.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
             setHistory(h.items.sort((a, b) => b.at.localeCompare(a.at)));
             setKits(k.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
-            setMode([w, f, h, k].some(x => x.mode === 'local') ? 'local' : 'cloud');
+            setEngines(e.items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+            setMode([w, f, h, k, e].some(x => x.mode === 'local') ? 'local' : 'cloud');
             setLoaded(true);
         })();
         return () => { cancelled = true; };
-    }, [watchStore, formulaStore, historyStore, kitStore]);
+    }, [watchStore, formulaStore, historyStore, kitStore, engineStore]);
 
     const persist = useCallback(async (items: WatchedChannel[]) => {
         if (!watchStore) return;
@@ -134,7 +138,19 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
         await kitStore?.remove(id);
     }, [kitStore]);
 
+    const saveEngine = useCallback(async (e: ScriptEngine) => {
+        setEngines(prev => [e, ...prev.filter(p => p.id !== e.id)]);
+        const m = await engineStore?.save(e);
+        if (m === 'local') setMode('local');
+    }, [engineStore]);
+
+    const removeEngine = useCallback(async (id: string) => {
+        setEngines(prev => prev.filter(p => p.id !== id));
+        await engineStore?.remove(id);
+    }, [engineStore]);
+
     return {
+        engines, saveEngine, removeEngine,
         history, addHistory, removeHistory, loadHistoryResults, kits, saveKit, removeKit,
         watchlist, formulas, mode, loaded, refreshing, progress,
         unseen: unseenAlertCount(watchlist),
