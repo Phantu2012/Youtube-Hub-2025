@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Project, ProjectStatus, YouTubeStats, ViewHistoryData, ToastMessage, ApiKeys, AIProvider, AIModel, Channel, User, Permission } from '../types';
+import { canSee } from '../utils/permissions';
 import { getStatusOptions, PROJECT_TASKS } from '../constants';
 import { fetchVideoStats } from '../services/youtubeService';
 import { StatsChart } from './StatsChart';
@@ -210,6 +211,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
     };
 
     const hasPermission = useCallback((p: Permission) => userPermissions.includes(p), [userPermissions]);
+    const canSeeField = useCallback((field: string) => canSee(userPermissions, field), [userPermissions]);
     const hasAnyEditPermission = useMemo(() => userPermissions.some(p => p.startsWith('edit_') || p.startsWith('action_')), [userPermissions]);
 
     const movableChannels = channels.filter(c => c.id !== (formData as Project).channelId);
@@ -592,6 +594,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                 <div className="p-4 md:p-6 space-y-4 overflow-y-auto flex-grow">
                     {/* Common Header */}
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {canSeeField('project_name') && (
                         <div className="md:col-span-2 lg:col-span-1">
                             <label htmlFor="projectName" className="font-semibold text-sm mb-1 block">{t('projectModal.projectName')}</label>
                             <div className="relative group">
@@ -601,6 +604,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                 </button>
                             </div>
                         </div>
+                        )}
                         
                         <div>
                             <label htmlFor="channelId" className="font-semibold text-sm mb-1 block">{t('projectModal.channel')}</label>
@@ -617,18 +621,23 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                             </select>
                         </div>
                         
+                        {canSeeField('status') && (
                         <div>
                             <label htmlFor="status" className="font-semibold text-sm mb-1 block">{t('projectModal.status')}</label>
                             <select id="status" name="status" value={formData.status} onChange={handleInputChange} disabled={!hasPermission('edit_status')} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md">
                                 {statusOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                             </select>
                         </div>
+                        )}
 
+                        {canSeeField('publish_date') && (
                         <div>
                             <label htmlFor="publishDateTime" className="font-semibold text-sm mb-1 block">{t('projectModal.publishDate')}</label>
                             <input id="publishDateTime" type="datetime-local" name="publishDateTime" value={formData.publishDateTime ? formData.publishDateTime.substring(0, 16) : ''} onChange={handleInputChange} disabled={!hasPermission('edit_publish_date')} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md" />
                         </div>
+                        )}
 
+                        {canSeeField('publish_date') && (
                         <div>
                             <label htmlFor="plannedPublishDateTime" className="font-semibold text-sm mb-1 block">{t('projectModal.plannedPublishDate')}</label>
                             <input id="plannedPublishDateTime" type="datetime-local" name="plannedPublishDateTime" value={formData.plannedPublishDateTime ? formData.plannedPublishDateTime.substring(0, 16) : ''} onChange={handleInputChange} disabled={!hasPermission('edit_publish_date')} className={`w-full p-2 bg-light-bg dark:bg-dark-bg border rounded-md ${scheduleConflict ? 'border-red-500' : 'border-gray-300 dark:border-gray-600'}`} />
@@ -638,7 +647,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                 </p>
                             )}
                         </div>
+                        )}
 
+                        {canSeeField('assigned_to') && (
                         <div>
                             <label htmlFor="assignedTo" className="font-semibold text-sm mb-1 block">{t('projectModal.assignedTo')}</label>
                             <select
@@ -655,6 +666,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                 ))}
                             </select>
                         </div>
+                        )}
                     </div>
 
                     {/* Tabs Content */}
@@ -662,6 +674,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                         {/* Content Tab */}
                         <div className="space-y-4">
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                               {canSeeField('video_title') && (
                                <div className="md:col-span-2">
                                     <label htmlFor="videoTitle" className="font-semibold text-sm mb-1 block">{t('projectModal.videoTitle')}</label>
                                     <div className="flex gap-2">
@@ -674,6 +687,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                         {hasPermission('action_generate_ai_content') && <button type="button" onClick={() => handleGenerate('videoTitle')} disabled={isGenerating === 'videoTitle'} className="p-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:opacity-50 flex-shrink-0">{isGenerating === 'videoTitle' ? <Loader size={20} className="animate-spin" /> : <Wand2 size={20}/>}</button>}
                                     </div>
                                 </div>
+                               )}
+                                {canSeeField('tasks') && (
                                 <div>
                                     <label className="font-semibold text-sm mb-1 block">{t('projectTasks.title')}</label>
                                     <div className="space-y-2 rounded-md bg-light-bg dark:bg-dark-bg p-3 border border-gray-200 dark:border-gray-700">
@@ -698,8 +713,10 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                         ))}
                                     </div>
                                 </div>
+                                )}
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {canSeeField('description') && (
                                 <div>
                                     <label htmlFor="description" className="font-semibold text-sm mb-1 block">{t('projectModal.description')}</label>
                                     <div className="flex gap-2">
@@ -712,6 +729,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                         {hasPermission('action_generate_ai_content') && <button type="button" onClick={() => handleGenerate('description')} disabled={isGenerating === 'description'} className="p-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:opacity-50 flex-shrink-0 self-start">{isGenerating === 'description' ? <Loader size={20} className="animate-spin" /> : <Wand2 size={20}/>}</button>}
                                     </div>
                                 </div>
+                                )}
+                                {canSeeField('tags') && (
                                 <div>
                                     <label htmlFor="tags" className="font-semibold text-sm mb-1 block flex items-center gap-2">
                                         <Tag size={14}/>
@@ -733,6 +752,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                         ))}
                                     </div>
                                 </div>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -740,6 +760,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                     <div className={activeTab === 'publishing' ? 'block' : 'hidden'}>
                         {/* Publishing Tab */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {canSeeField('pinned_comment') && (
                             <div className="relative group">
                                 <label htmlFor="pinnedComment" className="font-semibold text-sm mb-1 block">{t('projectModal.pinnedComment')}</label>
                                 <textarea id="pinnedComment" name="pinnedComment" value={formData.pinnedComment} onChange={handleInputChange} disabled={!hasPermission('edit_pinned_comment')} rows={4} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
@@ -747,6 +768,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     {copiedField === 'pinnedComment' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
                                 </button>
                             </div>
+                            )}
+                            {canSeeField('community_post') && (
                             <div className="relative group">
                                 <label htmlFor="communityPost" className="font-semibold text-sm mb-1 block">{t('projectModal.communityPost')}</label>
                                 <textarea id="communityPost" name="communityPost" value={formData.communityPost} onChange={handleInputChange} disabled={!hasPermission('edit_community_post')} rows={4} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
@@ -754,6 +777,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     {copiedField === 'communityPost' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
                                 </button>
                             </div>
+                            )}
+                            {canSeeField('facebook_post') && (
                             <div className="relative group">
                                 <label htmlFor="facebookPost" className="font-semibold text-sm mb-1 block">{t('projectModal.facebookPost')}</label>
                                 <textarea id="facebookPost" name="facebookPost" value={formData.facebookPost} onChange={handleInputChange} disabled={!hasPermission('edit_facebook_post')} rows={4} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
@@ -761,6 +786,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     {copiedField === 'facebookPost' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
                                 </button>
                             </div>
+                            )}
+                             {canSeeField('youtube_link') && (
                              <div>
                                 <label htmlFor="youtubeLink" className="font-semibold text-sm mb-1 block">{t('projectModal.youtubeLink')}</label>
                                 <div className="relative group">
@@ -770,12 +797,14 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     </button>
                                 </div>
                             </div>
+                             )}
                         </div>
                     </div>
 
                     <div className={activeTab === 'thumbnail' ? 'block' : 'hidden'}>
                         {/* Thumbnail Tab */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            {canSeeField('thumbnail') && (
                             <div>
                                  <label className="font-semibold text-sm mb-1 block">{t('projectModal.thumbnailPreview')}</label>
                                 <div
@@ -797,7 +826,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                 </div>
                                 <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={e => e.target.files && handleImageUpload(e.target.files[0])} />
                             </div>
+                            )}
                             <div className="space-y-4">
+                                {canSeeField('thumbnail_prompt') && (
                                 <div>
                                     <label htmlFor="thumbnailPrompt" className="font-semibold text-sm mb-1 block">{t('projectModal.thumbnailPrompt')}</label>
                                     <div className="flex gap-2">
@@ -810,6 +841,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                         {hasPermission('action_generate_ai_content') && <button type="button" onClick={() => handleGenerate('thumbnailPrompt')} disabled={isGenerating === 'thumbnailPrompt'} className="p-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:opacity-50 self-start">{isGenerating === 'thumbnailPrompt' ? <Loader size={20} className="animate-spin"/> : <Wand2 size={20}/>}</button>}
                                     </div>
                                 </div>
+                                )}
                                 {hasPermission('action_generate_thumbnail_image') && <button type="button" onClick={handleGenerateImage} disabled={isGeneratingImage || !formData.thumbnailPrompt} className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg disabled:opacity-50">
                                     {isGeneratingImage ? <Loader size={20} className="animate-spin" /> : <ImageIcon size={20} />}
                                     {t('projectModal.generateImage')}
@@ -821,6 +853,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                     <div className={activeTab === 'ai_assets' ? 'block' : 'hidden'}>
                         {/* AI Assets Tab */}
                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {canSeeField('script') && (
                             <div className="relative group">
                                 <label htmlFor="script" className="font-semibold text-sm mb-1 block">{t('projectModal.script')}</label>
                                 <textarea id="script" name="script" value={formData.script} onChange={handleInputChange} disabled={!hasPermission('edit_script')} placeholder={t('projectModal.scriptPlaceholder')} rows={12} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
@@ -828,6 +861,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     {copiedField === 'script' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
                                 </button>
                             </div>
+                            )}
+                            {canSeeField('voiceover_script') && (
                             <div className="relative group">
                                 <label htmlFor="voiceoverScript" className="font-semibold text-sm mb-1 block">{t('projectModal.voiceoverScript')}</label>
                                 <textarea id="voiceoverScript" name="voiceoverScript" value={formData.voiceoverScript} onChange={handleInputChange} disabled={!hasPermission('edit_voiceover_script')} placeholder={t('projectModal.voiceoverScriptPlaceholder')} rows={12} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
@@ -835,6 +870,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     {copiedField === 'voiceoverScript' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
                                 </button>
                             </div>
+                            )}
+                             {canSeeField('visual_prompts') && (
                              <div className="relative group">
                                 <label htmlFor="visualPrompts" className="font-semibold text-sm mb-1 block">{t('projectModal.visualPrompts')}</label>
                                 <textarea id="visualPrompts" name="visualPrompts" value={formData.visualPrompts} onChange={handleInputChange} disabled={!hasPermission('edit_visual_prompts')} placeholder={t('projectModal.visualPromptsPlaceholder')} rows={12} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
@@ -842,6 +879,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     {copiedField === 'visualPrompts' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
                                 </button>
                             </div>
+                             )}
+                             {canSeeField('prompt_table') && (
                              <div className="relative group">
                                 <label htmlFor="promptTable" className="font-semibold text-sm mb-1 block">{t('projectModal.promptTable')}</label>
                                 <textarea id="promptTable" name="promptTable" value={formData.promptTable} onChange={handleInputChange} disabled={!hasPermission('edit_prompt_table')} placeholder={t('projectModal.promptTablePlaceholder')} rows={12} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
@@ -849,6 +888,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     {copiedField === 'promptTable' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
                                 </button>
                             </div>
+                             )}
+                             {canSeeField('timecode_map') && (
                              <div className="relative group">
                                 <label htmlFor="timecodeMap" className="font-semibold text-sm mb-1 block">{t('projectModal.timecodeMap')}</label>
                                 <textarea id="timecodeMap" name="timecodeMap" value={formData.timecodeMap} onChange={handleInputChange} disabled={!hasPermission('edit_timecode_map')} placeholder={t('projectModal.timecodeMapPlaceholder')} rows={12} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
@@ -856,6 +897,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     {copiedField === 'timecodeMap' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
                                 </button>
                             </div>
+                             )}
+                             {canSeeField('seo_metadata') && (
                              <div className="relative group">
                                 <label htmlFor="seoMetadata" className="font-semibold text-sm mb-1 block">{t('projectModal.seoMetadata')}</label>
                                 <textarea id="seoMetadata" name="seoMetadata" value={formData.seoMetadata} onChange={handleInputChange} disabled={!hasPermission('edit_seo_metadata')} placeholder={t('projectModal.seoMetadataPlaceholder')} rows={12} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
@@ -863,10 +906,11 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     {copiedField === 'seoMetadata' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
                                 </button>
                             </div>
+                             )}
                         </div>
                     </div>
                     
-                    <div className="activeTab === 'stats' ? 'block' : 'hidden'">
+                    <div className={activeTab === 'stats' ? 'block' : 'hidden'}>
                         {/* Stats Tab */}
                         {isLoadingStats && <div className="flex justify-center items-center h-64"><Loader className="w-12 h-12 animate-spin text-primary" /></div>}
                         {!isLoadingStats && !stats && <div className="text-center h-64 flex flex-col justify-center items-center"><InfoIcon className="text-yellow-500 mb-2" size={32}/><p>{apiKeys.youtube ? t('projectModal.enterLinkForStats') : t('projectModal.setApiKey')}</p></div>}

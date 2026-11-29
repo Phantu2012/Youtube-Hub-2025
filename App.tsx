@@ -22,7 +22,8 @@ import { ChannelDashboard } from './components/ChannelDashboard';
 import { ForceDeleteChannelModal } from './components/ForceDeleteChannelModal';
 import { Toast } from './components/Toast';
 import { useTranslation } from './hooks/useTranslation';
-import { DEFAULT_AUTOMATION_STEPS, ALL_PERMISSION_IDS } from './constants';
+import { DEFAULT_AUTOMATION_STEPS, getDefaultRoles } from './constants';
+import { buildRolePermissions, getChannelRoles, getUserChannelPermissions, getUserProjectPermissions, rolePermissionsInSync, canCreateProject } from './utils/permissions';
 import { Loader } from 'lucide-react';
 
 // FIX: Helper function was destroying Date and Firestore objects.
@@ -216,6 +217,21 @@ const App: React.FC = () => {
         return () => unsubscribe();
     }, [user]);
 
+    // 1b. Keep roles + rolePermissions saved on every channel I own (needed by the Firestore security rules)
+    useEffect(() => {
+        if (!user || user.status !== 'active') return;
+        myChannels.forEach(channel => {
+            if (channel.ownerId !== user.uid) return;
+            const needsRoles = !channel.roles || channel.roles.length === 0;
+            const roles = getChannelRoles(channel, t);
+            if (!needsRoles && rolePermissionsInSync(channel, roles)) return;
+            const update: Record<string, any> = { rolePermissions: buildRolePermissions(roles) };
+            if (needsRoles) update.roles = roles;
+            db.collection('users').doc(user.uid).collection('channels').doc(channel.id).update(update)
+                .catch(err => console.error('Backfill roles failed', channel.id, err));
+        });
+    }, [myChannels, user, t]);
+
     // 2. My Projects (Listener)
     useEffect(() => {
         if (!user || user.status !== 'active') {
@@ -389,8 +405,9 @@ const App: React.FC = () => {
                 ownerId: user.uid,
                 members: {},
                 memberIds: [],
-                roles: [],
-                ...channelData
+                ...channelData,
+                roles: getDefaultRoles(t),
+                rolePermissions: buildRolePermissions(getDefaultRoles(t)),
             };
             await newChannelRef.set(newChannel);
             showToast(t('toasts.channelAdded'), 'success');
@@ -442,7 +459,7 @@ const App: React.FC = () => {
     const handleUpdateChannelRoles = async (channelId: string, roles: Role[]) => {
         if (!user) return;
         try {
-            await db.collection('users').doc(user.uid).collection('channels').doc(channelId).update({ roles });
+            await db.collection('users').doc(user.uid).collection('channels').doc(channelId).update({ roles, rolePermissions: buildRolePermissions(roles) });
             showToast(t('toasts.rolesUpdated'), 'success');
         } catch (error) {
             console.error("Error updating roles:", error);
@@ -517,12 +534,21 @@ const App: React.FC = () => {
     
     const handleDeleteMultipleProjects = async (projectIds: string[]) => {
         if (!user) return;
-        const confirm = window.confirm(t('projects.confirmDeleteMultiple', { count: projectIds.length }));
+        const allowedIds = projectIds.filter(id => {
+            const p = projects.find(pr => pr.id === id);
+            return p && getPermissionsForProject(p).includes('action_delete_project');
+        });
+        if (allowedIds.length === 0) {
+            showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
+            return;
+        }
+        const skipped = projectIds.length - allowedIds.length;
+        const confirm = window.confirm(t('projects.confirmDeleteMultiple', { count: allowedIds.length }) + (skipped ? `\n(${skipped} video bị bỏ qua vì bạn không có quyền xóa)` : ''));
         if (!confirm) return;
 
         try {
             const batch = db.batch();
-            projectIds.forEach(projectId => {
+            allowedIds.forEach(projectId => {
                 const project = projects.find(p => p.id === projectId);
                 if (project) {
                     const channel = channels.find(c => c.id === project.channelId);
@@ -541,10 +567,18 @@ const App: React.FC = () => {
     
     const handleUpdateMultipleStatus = async (projectIds: string[], newStatus: ProjectStatus) => {
         if (!user) return;
+        const allowedIds = projectIds.filter(id => {
+            const p = projects.find(pr => pr.id === id);
+            return p && getPermissionsForProject(p).includes('edit_status');
+        });
+        if (allowedIds.length === 0) {
+            showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
+            return;
+        }
 
         try {
             const batch = db.batch();
-            projectIds.forEach(projectId => {
+            allowedIds.forEach(projectId => {
                 const project = projects.find(p => p.id === projectId);
                 if (project) {
                     const channel = channels.find(c => c.id === project.channelId);
@@ -557,7 +591,8 @@ const App: React.FC = () => {
                 }
             });
             await batch.commit();
-            showToast(t('toasts.projectSaved'), 'success');
+            const skipped = projectIds.length - allowedIds.length;
+            showToast(skipped ? `Đã đổi trạng thái ${allowedIds.length} video, bỏ qua ${skipped} video không có quyền.` : t('toasts.projectSaved'), skipped ? 'info' : 'success');
         } catch (error) {
              console.error("Error updating projects status:", error);
              showToast(t('toasts.projectSaveFailed'), 'error');
@@ -612,6 +647,10 @@ const App: React.FC = () => {
     
     const handleUpdateIdeas = async (channelId: string, updatedIdeas: Idea[]) => {
         const channel = channels.find(c => c.id === channelId);
+        if (channel && !getPermissionsForChannel(channelId).includes('manage_channel_settings')) {
+            showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
+            return;
+        }
         if (channel) {
              try {
                 const channelRef = db.collection('users').doc(channel.ownerId).collection('channels').doc(channelId);
@@ -625,6 +664,10 @@ const App: React.FC = () => {
     
     const handleUpdateAutomationSteps = async (channelId: string, updatedSteps: AutomationStep[]) => {
         const channel = channels.find(c => c.id === channelId);
+        if (channel && !getPermissionsForChannel(channelId).includes('manage_channel_settings')) {
+            showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
+            return;
+        }
         if (channel) {
             try {
                 const channelRef = db.collection('users').doc(channel.ownerId).collection('channels').doc(channelId);
@@ -639,6 +682,10 @@ const App: React.FC = () => {
     
     const handleUpdateDream100 = async (updatedVideos: Dream100Video[]) => {
         if (!dream100Channel) return;
+        if (!getPermissionsForChannel(dream100Channel.id).includes('manage_channel_settings')) {
+            showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
+            return;
+        }
         try {
             const channelRef = db.collection('users').doc(dream100Channel.ownerId).collection('channels').doc(dream100Channel.id);
             await channelRef.update({ dream100Videos: cleanUndefined(updatedVideos) });
@@ -649,22 +696,17 @@ const App: React.FC = () => {
         }
     };
 
-    const getPermissionsForUser = (channelId: string): string[] => {
-        if (!user) return [];
-        const channel = channels.find(c => c.id === channelId);
-        
-        // FIX: If channel is not found (orphaned project), grant full permissions 
-        // so the user can Move/Delete/Edit it.
-        if (!channel) {
-             return ALL_PERMISSION_IDS;
-        }
+    const ownProjectIds = useMemo(() => new Set(myProjects.map(p => p.id)), [myProjects]);
 
-        if (channel.ownerId === user.uid) return ALL_PERMISSION_IDS;
-        
-        const roleId = channel.members[user.uid];
-        const role = channel.roles?.find(r => r.id === roleId);
-        return role ? role.permissions : [];
-    };
+    const getPermissionsForChannel = useCallback(
+        (channelId: string) => getUserChannelPermissions(channels.find(c => c.id === channelId), user?.uid, t),
+        [channels, user, t],
+    );
+
+    const getPermissionsForProject = useCallback(
+        (project: Project) => getUserProjectPermissions(project, channels, user?.uid, ownProjectIds, t),
+        [channels, user, ownProjectIds, t],
+    );
 
     // Render Logic
     if (authLoading) {
@@ -726,7 +768,13 @@ const App: React.FC = () => {
                             onSelectProject={(p) => { setEditingProject(p); setIsProjectModalOpen(true); }}
                             isLoading={isLoadingData}
                             onAddChannel={() => setIsSettingsOpen(true)}
+                            getChannelPermissions={getPermissionsForChannel}
+                            getProjectPermissions={getPermissionsForProject}
                             onAddVideo={(channelId) => {
+                                if (!canCreateProject(getPermissionsForChannel(channelId))) {
+                                    showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
+                                    return;
+                                }
                                 const newProject: Project = {
                                     id: `local_${Date.now()}`,
                                     channelId,
@@ -839,7 +887,7 @@ const App: React.FC = () => {
                     onRerun={handleRerunAutomation}
                     onMove={handleMoveProject}
                     showToast={showToast}
-                    userPermissions={editingProject ? getPermissionsForUser(editingProject.channelId) : []}
+                    userPermissions={editingProject ? getPermissionsForProject(editingProject) : []}
                 />
             )}
             

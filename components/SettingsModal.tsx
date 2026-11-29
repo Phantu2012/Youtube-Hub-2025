@@ -5,6 +5,7 @@ import { ChannelDna, ApiKeys, AIProvider, AIModel, Channel, User, Role, Permissi
 import { useTranslation } from '../hooks/useTranslation';
 import { ChannelDnaWizard } from './ChannelDnaWizard';
 import { ALL_PERMISSIONS, getDefaultRoles } from '../constants';
+import { getChannelRoles } from '../utils/permissions';
 
 
 interface SettingsModalProps {
@@ -197,7 +198,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, u
         const channel = currentChannels.find(c => c.id === managingRolesForChannelId);
         if (!channel) return;
         
-        let roles = channel.roles || getDefaultRoles(t);
+        let roles = [...getChannelRoles(channel, t)];
         const isNew = !roles.some(r => r.id === editingRole.id);
 
         if (isNew) {
@@ -222,7 +223,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, u
             return;
         }
 
-        const updatedRoles = (channel.roles || getDefaultRoles(t)).filter(r => r.id !== roleId);
+        const updatedRoles = getChannelRoles(channel, t).filter(r => r.id !== roleId);
         onUpdateChannelRoles(channel.id, updatedRoles);
     };
     
@@ -261,7 +262,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, u
     if (!isOpen) return null;
     
     const selectedChannelForRoles = currentChannels.find(c => c.id === managingRolesForChannelId);
-    const rolesForSelectedChannel = selectedChannelForRoles?.roles || getDefaultRoles(t);
+    const rolesForSelectedChannel = getChannelRoles(selectedChannelForRoles, t);
 
     return (
         <>

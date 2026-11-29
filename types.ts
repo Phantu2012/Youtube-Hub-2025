@@ -187,6 +187,7 @@ export interface Channel {
     ideas?: Idea[];
     automationSteps?: AutomationStep[];
     roles?: Role[];
+    rolePermissions?: Record<string, string[]>; // roleId -> permissions (mirror of roles, read by Firestore rules)
     log?: ChannelLog;
 }
 

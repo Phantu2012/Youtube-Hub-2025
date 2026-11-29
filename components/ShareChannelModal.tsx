@@ -3,7 +3,7 @@ import { Channel, User, Role } from '../types';
 import { X, Send, Loader, Trash2, Crown, Edit } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import { db, firebase } from '../firebase';
-import { getDefaultRoles } from '../constants';
+import { getChannelRoles } from '../utils/permissions';
 
 interface ShareChannelModalProps {
     isOpen: boolean;
@@ -21,7 +21,9 @@ export const ShareChannelModal: React.FC<ShareChannelModalProps> = ({ isOpen, on
     const [members, setMembers] = useState<User[]>([]);
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const confirmTimerRef = useRef<number | null>(null);
-    const channelRoles = channel.roles || getDefaultRoles(t);
+    const channelRoles = getChannelRoles(channel, t);
+    const inviteRoleOptions = channelRoles.filter(r => r.id !== 'owner');
+    const [inviteRoleId, setInviteRoleId] = useState<string>('');
 
     useEffect(() => {
         if (!isOpen) return;
@@ -29,8 +31,12 @@ export const ShareChannelModal: React.FC<ShareChannelModalProps> = ({ isOpen, on
         const memberUids = Object.keys(channel.members);
         if (memberUids.length > 0) {
             const fetchMembers = async () => {
-                const memberDocs = await db.collection('users').where(firebase.firestore.FieldPath.documentId(), 'in', memberUids).get();
-                const memberData = memberDocs.docs.map(doc => ({ uid: doc.id, ...doc.data() })) as User[];
+                // Firestore 'in' queries accept at most 30 values, so fetch in chunks
+                const chunks: string[][] = [];
+                for (let i = 0; i < memberUids.length; i += 30) chunks.push(memberUids.slice(i, i + 30));
+                const snaps = await Promise.all(chunks.map(chunk =>
+                    db.collection('users').where(firebase.firestore.FieldPath.documentId(), 'in', chunk).get()));
+                const memberData = snaps.flatMap(snap => snap.docs.map(doc => ({ uid: doc.id, ...doc.data() }))) as User[];
                 setMembers(memberData);
             };
             fetchMembers();
@@ -65,7 +71,14 @@ export const ShareChannelModal: React.FC<ShareChannelModalProps> = ({ isOpen, on
                 return;
             }
             
-            const newMembers = { ...channel.members, [invitedUserId]: 'editor' };
+            const roleForInvite = inviteRoleOptions.find(r => r.id === inviteRoleId)?.id
+                || inviteRoleOptions.find(r => r.id === 'editor')?.id
+                || inviteRoleOptions[0]?.id;
+            if (!roleForInvite) {
+                showToast(t('toasts.updateMembersFailed'), 'error');
+                return;
+            }
+            const newMembers = { ...channel.members, [invitedUserId]: roleForInvite };
             onUpdateMembers(channel, newMembers);
             showToast(t('toasts.userAdded'), 'success');
             setInviteEmail('');
@@ -125,6 +138,15 @@ export const ShareChannelModal: React.FC<ShareChannelModalProps> = ({ isOpen, on
                                 className="flex-grow p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md"
                                 disabled={isInviting}
                             />
+                            <select
+                                value={inviteRoleId || (inviteRoleOptions.find(r => r.id === 'editor') ? 'editor' : inviteRoleOptions[0]?.id || '')}
+                                onChange={(e) => setInviteRoleId(e.target.value)}
+                                disabled={isInviting}
+                                title="Vai trò"
+                                className="p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm"
+                            >
+                                {inviteRoleOptions.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                            </select>
                             <button
                                 onClick={handleInvite}
                                 disabled={isInviting}
@@ -163,11 +185,12 @@ export const ShareChannelModal: React.FC<ShareChannelModalProps> = ({ isOpen, on
                                             </span>
                                         ) : (
                                             <select
-                                                value={roleId}
+                                                value={role ? roleId : ''}
                                                 onChange={(e) => handleRoleChange(member.uid, e.target.value)}
                                                 disabled={!isOwner}
                                                 className="text-xs p-1.5 rounded-md border-gray-300 dark:border-gray-600 bg-light-card dark:bg-dark-card focus:ring-primary focus:border-primary disabled:opacity-70"
                                             >
+                                                {!role && <option value="" disabled>— Chưa có vai trò —</option>}
                                                 {availableRoles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                                             </select>
                                         )}

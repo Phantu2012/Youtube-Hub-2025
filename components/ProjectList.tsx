@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Project, Channel, User, ProjectStatus } from '../types';
+import { Project, Channel, User, ProjectStatus, Permission } from '../types';
+import { canCreateProject } from '../utils/permissions';
 import { ProjectCard } from './ProjectCard';
 import { DashboardSummary } from './DashboardSummary';
 import { Loader, PlusCircle, Video, BookOpen, Users, Eye, Share2, AlertTriangle, ExternalLink, HelpCircle, CheckSquare, Trash2, X } from 'lucide-react';
@@ -20,9 +21,11 @@ interface ProjectListProps {
     missingIndexError: { message: string, url: string | null } | null;
     onDeleteMultiple: (projectIds: string[]) => void;
     onUpdateMultipleStatus: (projectIds: string[], newStatus: ProjectStatus) => void;
+    getChannelPermissions: (channelId: string) => Permission[];
+    getProjectPermissions: (project: Project) => Permission[];
 }
 
-export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus }) => {
+export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions }) => {
     const { t, language } = useTranslation();
     const statusOptions = getStatusOptions(t);
     
@@ -59,6 +62,13 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                 : [...prev, projectId]
         );
     };
+
+    const selectedProjects = useMemo(
+        () => projects.filter(p => selectedProjectIds.includes(p.id)),
+        [projects, selectedProjectIds],
+    );
+    const canDeleteSelected = selectedProjects.some(p => getProjectPermissions(p).includes('action_delete_project'));
+    const canChangeStatusSelected = selectedProjects.some(p => getProjectPermissions(p).includes('edit_status'));
 
     const handleDeleteSelected = () => {
         if (selectedProjectIds.length > 0) {
@@ -204,6 +214,7 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
               <div className="flex items-center gap-3">
                   {selectionMode && selectedProjectIds.length > 0 && (
                       <div className="flex items-center gap-2">
+                          {canChangeStatusSelected && (
                           <select 
                               className="bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-white py-2 px-3 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary font-semibold text-sm"
                               onChange={(e) => {
@@ -221,6 +232,8 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                               ))}
                           </select>
+                          )}
+                          {canDeleteSelected && (
                           <button
                               onClick={handleDeleteSelected}
                               className="flex items-center gap-2 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg shadow-lg transition-transform transform hover:scale-105"
@@ -228,6 +241,10 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                               <Trash2 size={20} />
                               {t('projects.deleteSelected').replace('{{count}}', selectedProjectIds.length.toString())}
                           </button>
+                          )}
+                          {!canDeleteSelected && !canChangeStatusSelected && (
+                              <span className="text-sm text-gray-500 italic">Bạn không có quyền sửa/xóa các video đã chọn.</span>
+                          )}
                       </div>
                   )}
                   <button
@@ -301,6 +318,9 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                 {allChannelsToRender.map(channel => {
                     const channelProjects = displayedProjectsByChannel[channel.id] || [];
                     const isOwner = channel.ownerId === user.uid;
+                    const channelPerms = getChannelPermissions(channel.id);
+                    const canAddVideo = canCreateProject(channelPerms);
+                    const canManageDream100 = channelPerms.includes('manage_channel_settings');
                     const isGhost = channel.name.includes(t('projects.unknownChannel', { id: '' }).split(' ')[0]); // Check if it's a ghost channel
                     const owner = channelMembers[channel.ownerId];
                     const ownerName = owner ? owner.name : t('projects.owner');
@@ -335,20 +355,23 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                                 <div className="flex items-center gap-2">
                                     {!isGhost && (
                                         <>
-                                            <button
+                                            {canManageDream100 && <button
                                                 onClick={() => onManageDream100(channel.id)}
                                                 className="flex items-center gap-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-3 rounded-lg shadow-md transition-transform transform hover:scale-105"
                                             >
                                                 <BookOpen size={16} />
                                                 {t('projects.manageDream100')}
-                                            </button>
-                                            <button
+                                            </button>}
+                                            {canAddVideo && <button
                                                 onClick={() => onAddVideo(channel.id)}
                                                 className="flex items-center gap-2 text-sm bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-3 rounded-lg shadow-md transition-transform transform hover:scale-105"
                                             >
                                                 <Video size={16} />
                                                 {t('projects.addVideo')}
-                                            </button>
+                                            </button>}
+                                            {!canAddVideo && !canManageDream100 && (
+                                                <span className="text-xs text-gray-500 italic">Chỉ xem</span>
+                                            )}
                                         </>
                                     )}
                                     {isGhost && (
