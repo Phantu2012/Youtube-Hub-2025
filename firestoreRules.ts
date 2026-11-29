@@ -56,7 +56,6 @@ service cloud.firestore {
       allow list, update: if isAdmin();
     }
 
-    // ===== System settings =====
     // Niche hunting: competitor watchlist + learned style formulas (private to each user)
     match /users/{userId}/niche_watchlist/{itemId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
@@ -65,6 +64,7 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
+    // ===== System settings =====
     match /system_settings/{settingId} {
       allow read: if signedIn();
       allow write: if isAdmin();
@@ -82,7 +82,8 @@ service cloud.firestore {
 
     // Collection-group query used to find channels shared with me
     match /{path=**}/channels/{channelId} {
-      allow get, list: if isMemberOf(resource.data);
+      allow list: if signedIn() && request.auth.uid in resource.data.memberIds;
+      allow get: if isMemberOf(resource.data);
     }
 
     // ===== Projects =====
