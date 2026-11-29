@@ -805,6 +805,14 @@ const App: React.FC = () => {
         return ref.id;
     };
 
+    const handleUpdateChannelFromKit = async (kit: ChannelKit, nameIndex: number) => {
+        const channel = channels.find(c => c.id === kit.createdChannelId);
+        if (!channel) throw new Error('Không tìm thấy kênh đã tạo trong Hub.');
+        if (channel.ownerId !== user?.uid) throw new Error('Chỉ chủ kênh mới cập nhật được tên và DNA.');
+        const n = kit.names[nameIndex] || kit.names[0];
+        await db.collection('users').doc(channel.ownerId).collection('channels').doc(channel.id).update({ name: n.name, dna: kitToDna(kit, nameIndex) });
+    };
+
     const handleNicheAppendDna = async (channel: Channel, text: string) => {
         if (channel.ownerId !== user?.uid) throw new Error('Chỉ chủ kênh mới sửa được DNA kênh.');
         const ref = db.collection('users').doc(channel.ownerId).collection('channels').doc(channel.id);
@@ -941,6 +949,7 @@ const App: React.FC = () => {
                             onAddIdeas={handleNicheAddIdeas}
                             onAppendDna={handleNicheAppendDna}
                             onCreateChannelFromKit={handleCreateChannelFromKit}
+                            onUpdateChannelFromKit={handleUpdateChannelFromKit}
                             scriptRequest={scriptRequest}
                             onScriptRequestHandled={() => setScriptRequest(null)}
                             onOpenProject={(p) => { setEditingProject(p); setIsProjectModalOpen(true); }}

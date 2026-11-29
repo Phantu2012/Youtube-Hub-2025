@@ -31,6 +31,9 @@ export interface ChannelKit {
     positioning: { audience: string; pillars: string[]; differentiation: string; uploadSchedule: string; firstVideos: string[] };
     warnings: string[];
     createdChannelId?: string;
+    chosenIndex?: number;          // name the kit content was written for
+    hubNameIndex?: number;         // name used for the channel created in the Hub
+    custom?: boolean[];            // names typed by the user
     provider?: string;
     model?: string;
 }
@@ -224,7 +227,9 @@ export const checkHandles = async (names: KitName[], ytKey: string): Promise<Kit
 export const kitToText = (k: ChannelKit): string => [
     `BỘ KHỞI TẠO KÊNH — lấy cảm hứng từ ngách của "${k.sourceChannelTitle}" (${new Date(k.createdAt).toLocaleString('vi-VN')})`,
     '',
-    '1. TÊN KÊNH',
+    `TÊN KÊNH ĐÃ CHỌN: ${k.names[k.chosenIndex ?? 0]?.name || ''} (@${k.names[k.chosenIndex ?? 0]?.handle || ''})`,
+    '',
+    '1. CÁC PHƯƠNG ÁN TÊN KÊNH',
     ...k.names.map((n, i) => `${i + 1}. ${n.name}  @${n.handle}${n.handleStatus === 'free' ? ' (handle còn trống)' : n.handleStatus === 'taken' ? ' (handle đã có người dùng)' : ''}\n   ${n.why}`),
     '',
     `2. ẢNH ĐẠI DIỆN (${AVATAR_SIZE.w}x${AVATAR_SIZE.h} px)`,
@@ -339,4 +344,54 @@ export const generateKitImage = async (kind: 'avatar' | 'banner', k: ChannelKit,
     const size = kind === 'avatar' ? AVATAR_SIZE : BANNER_SIZE;
     const url = await generateImageRaw(p, kind === 'avatar' ? '1:1' : '16:9', apiKeys, preferred);
     return fitToSize(url, size.w, size.h);
+};
+
+/** Rewrites EVERY component of the kit for the chosen channel name (avatar, banner, brand, description, tags, positioning). */
+export const rewriteKitForName = async (
+    kit: ChannelKit,
+    nameIndex: number,
+    ai: { apiKeys: ApiKeys; provider: AIProvider; model: string },
+): Promise<ChannelKit> => {
+    const apiKey = (ai.apiKeys as any)[ai.provider];
+    if (!apiKey) throw new Error(`Chưa có API key cho ${ai.provider}. Vào Cài đặt để nhập.`);
+    const n = kit.names[nameIndex];
+    if (!n) throw new Error('Chưa chọn tên kênh.');
+    const en = kit.market === 'en';
+    const prompt = `Bạn là chuyên gia xây kênh YouTube. Chủ kênh đã CHỐT tên kênh mới: "${n.name}" (handle @${n.handle}).
+Hãy VIẾT LẠI TOÀN BỘ bộ khởi tạo kênh để mọi thành phần ăn khớp với tên này: ý nghĩa, cảm xúc và hình ảnh mà tên gợi ra phải xuyên suốt avatar, ảnh bìa, màu sắc, mô tả, từ khóa, tags và định vị.
+Kênh trong ngách học từ "${kit.sourceChannelTitle}" nhưng phải có bản sắc riêng, không nhái kênh đó.
+${kit.direction ? `Hướng đi chủ kênh muốn: ${kit.direction}` : ''}
+${en ? 'Kênh tiếng Anh: mọi nội dung bằng tiếng Anh.' : 'Kênh tiếng Việt, có thêm phần tiếng Anh: mô tả có 1 đoạn tiếng Anh ngắn ở cuối; channelKeywords và videoTags khoảng 70% tiếng Việt, 30% tiếng Anh; hashtags trộn tiếng Việt không dấu và tiếng Anh.'}
+
+BẢN HIỆN TẠI (tham khảo nội dung ngách, viết lại theo tên mới):
+Khán giả: ${kit.positioning.audience}
+Chuyên mục: ${kit.positioning.pillars.join('; ')}
+Khác biệt: ${kit.positioning.differentiation}
+Mô tả cũ: ${kit.description.slice(0, 800)}
+
+Yêu cầu:
+- avatar: ảnh 800x800 hiển thị tròn nhỏ 98px; biểu tượng đơn giản thể hiện tên "${n.name}", tương phản cao, không chữ nhỏ. promptMidjourney kết thúc "--ar 1:1 --v 6"; promptGeneral cho Gemini/ChatGPT; prompt bằng TIẾNG ANH.
+- banner: 2560x1440; bannerText chính là tên kênh "${n.name}"; tagline ngắn hợp tên; chữ đặt trong vùng an toàn giữa 1546x423; promptMidjourney kết thúc "--ar 16:9 --v 6"; prompt tiếng Anh, nói rõ vùng an toàn.
+- brand: 3-4 màu (tên + hex) và 1-2 font hợp tinh thần tên kênh.
+- description: tối đa 900 ký tự, KHÔNG chèn hashtag; câu đầu có tên kênh và từ khóa chính; có lịch đăng và lời mời đăng ký.
+- hashtags: 4-5 cái, trong đó có 1 hashtag là tên kênh viết liền.
+- channelKeywords: 15-25 từ khóa (có tên kênh), tổng dưới 500 ký tự.
+- videoTags: 20-30 tags dùng chung (có tên kênh), tổng dưới 500 ký tự.
+- positioning: audience, 3-4 pillars, differentiation, uploadSchedule, firstVideos (5 tiêu đề video đầu tiên hợp với tên kênh).
+
+Chỉ trả về JSON:
+{"avatar":{"concept":"","promptMidjourney":"","promptGeneral":""},"banner":{"concept":"","promptMidjourney":"","promptGeneral":"","bannerText":"","tagline":""},"brand":{"colors":[{"name":"","hex":"#000000"}],"fonts":[""]},"description":"","hashtags":[""],"channelKeywords":[""],"videoTags":[""],"positioning":{"audience":"","pillars":[""],"differentiation":"","uploadSchedule":"","firstVideos":[""]}}`;
+    const j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, prompt, [], { maxTokens: 8000 }));
+    const rebuilt = buildKit({ ...j, names: kit.names.map(x => ({ name: x.name, handle: x.handle, why: x.why })) }, { id: kit.sourceChannelId, title: kit.sourceChannelTitle }, { market: kit.market, direction: kit.direction }, ai);
+    return {
+        ...rebuilt,
+        id: kit.id,
+        createdAt: kit.createdAt,
+        names: kit.names,
+        custom: kit.custom,
+        chosenIndex: nameIndex,
+        createdChannelId: kit.createdChannelId,
+        hubNameIndex: kit.hubNameIndex,
+        banner: { ...rebuilt.banner, bannerText: rebuilt.banner.bannerText || n.name },
+    };
 };

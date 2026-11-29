@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Download, Loader, Trash2, Wand2, CheckCircle2, XCircle, HelpCircle, PlusCircle, Image as ImageIcon, AlertTriangle, RefreshCw, Rocket } from 'lucide-react';
-import { AIProvider, ApiKeys } from '../../types';
+import { AIModel, AIProvider, ApiKeys } from '../../types';
 import { NicheData } from './useWatchlist';
 import {
     AVATAR_SIZE, BANNER_SAFE, BANNER_SIZE, ChannelKit, DESCRIPTION_MAX, KitMarket, TAGS_MAX,
-    checkHandles, fullDescription, generateKitImage, kitToText, tagsLength,
+    checkHandles, fullDescription, generateKitImage, kitToText, tagsLength, rewriteKitForName, normalizeHandle, isValidHandle,
 } from '../../services/channelKitService';
 
 type Toast = (message: string, type: 'success' | 'error' | 'info') => void;
@@ -53,24 +53,70 @@ interface Props {
     openId: string | null;
     setOpenId: (id: string | null) => void;
     onCreateInHub: (kit: ChannelKit, nameIndex: number) => Promise<string | null>;
+    onUpdateInHub?: (kit: ChannelKit, nameIndex: number) => Promise<void>;
+    selectedModel?: AIModel;
 }
 
-export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, showToast, openId, setOpenId, onCreateInHub }) => {
+export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selectedModel, showToast, openId, setOpenId, onCreateInHub, onUpdateInHub }) => {
     const kit = data.kits.find(k => k.id === openId) || data.kits[0] || null;
     const [nameIdx, setNameIdx] = useState(0);
     const [checking, setChecking] = useState(false);
     const [imgBusy, setImgBusy] = useState<'avatar' | 'banner' | null>(null);
     const [images, setImages] = useState<Record<string, { avatar?: string; banner?: string }>>({});
     const [creating, setCreating] = useState(false);
+    const [rewriting, setRewriting] = useState('');
+    const [customName, setCustomName] = useState('');
+    const [customHandle, setCustomHandle] = useState('');
+    const [handleTouched, setHandleTouched] = useState(false);
     const ytKey = apiKeys.youtube || '';
 
-    useEffect(() => { setNameIdx(0); }, [kit?.id]);
+    useEffect(() => { setNameIdx(kit?.chosenIndex ?? 0); setCustomName(''); setCustomHandle(''); setHandleTouched(false); }, [kit?.id]);
 
     if (!kit) {
         return <div className="text-center text-sm text-gray-500 py-10">Chưa có bộ khởi tạo nào. Bấm "Lập kênh mới" trên thẻ kênh ở tab Tìm ngách (hoặc trong Theo dõi đối thủ / Công thức).</div>;
     }
     const imgs = images[kit.id] || {};
-    const picked = kit.names[nameIdx] || kit.names[0];
+    const picked = kit.names[kit.chosenIndex ?? nameIdx] || kit.names[0];
+
+    const contentFor = kit.chosenIndex ?? 0;   // name the current content was written for
+
+    /** Choose a name → rewrite every component of the kit for it. */
+    const chooseName = async (idx: number, base: ChannelKit = kit) => {
+        setNameIdx(idx);
+        if (idx === (base.chosenIndex ?? 0) && base === kit) return;
+        if (!(apiKeys as any)[selectedProvider]) { showToast(`Cần API key ${selectedProvider} để viết lại.`, 'error'); setNameIdx(contentFor); return; }
+        setRewriting(base.names[idx]?.name || '');
+        try {
+            const next = await rewriteKitForName(base, idx, { apiKeys, provider: selectedProvider, model: selectedModel || ('default' as any) });
+            await data.saveKit(next);
+            setImages(m => { const n = { ...m }; delete n[kit.id]; return n; });
+            showToast(`Đã viết lại toàn bộ bộ khởi tạo theo tên "${next.names[idx].name}".`, 'success');
+        } catch (e: any) {
+            showToast(e?.message || String(e), 'error');
+            setNameIdx(base.chosenIndex ?? 0);
+            if (base !== kit) await data.saveKit(base);   // keep the typed name even if rewriting failed
+        } finally { setRewriting(''); }
+    };
+
+    const useCustomName = async () => {
+        const name = customName.trim();
+        if (!name) return;
+        const handle = normalizeHandle(customHandle || name);
+        let entry: any = { name, handle, why: 'Tên do anh tự đặt', handleStatus: isValidHandle(handle) ? undefined : 'invalid' };
+        if (ytKey && isValidHandle(handle)) { try { [entry] = await checkHandles([entry], ytKey); } catch { /* ignore */ } }
+        const existing = kit.names.findIndex(n => n.name.toLowerCase() === name.toLowerCase());
+        const names = existing >= 0 ? kit.names.map((n, i) => i === existing ? entry : n) : [...kit.names, entry];
+        const custom = names.map((_, i) => (kit.custom?.[i] ?? false) || i === (existing >= 0 ? existing : names.length - 1));
+        const base: ChannelKit = { ...kit, names, custom };
+        setCustomName(''); setCustomHandle(''); setHandleTouched(false);
+        await chooseName(existing >= 0 ? existing : names.length - 1, base);
+    };
+
+    const syncHub = async () => {
+        if (!onUpdateInHub) return;
+        try { await onUpdateInHub(kit, contentFor); await data.saveKit({ ...kit, hubNameIndex: contentFor }); showToast('Đã cập nhật tên và DNA của kênh trong Hub.', 'success'); }
+        catch (e: any) { showToast(e?.message || String(e), 'error'); }
+    };
 
     const recheck = async () => {
         if (!ytKey) { showToast('Cần YouTube API key để kiểm tra handle.', 'error'); return; }
@@ -101,8 +147,8 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, showT
         if (!window.confirm(`Tạo kênh "${picked.name}" trong Hub, kèm DNA kênh soạn sẵn từ phần định vị?`)) return;
         setCreating(true);
         try {
-            const id = await onCreateInHub(kit, nameIdx);
-            if (id) { await data.saveKit({ ...kit, createdChannelId: id }); showToast(`Đã tạo kênh "${picked.name}" trong Quản lý Kênh.`, 'success'); }
+            const id = await onCreateInHub(kit, kit.chosenIndex ?? nameIdx);
+            if (id) { await data.saveKit({ ...kit, createdChannelId: id, hubNameIndex: kit.chosenIndex ?? nameIdx }); showToast(`Đã tạo kênh "${picked.name}" trong Quản lý Kênh.`, 'success'); }
         } catch (e: any) { showToast(e?.message || String(e), 'error'); }
         finally { setCreating(false); }
     };
@@ -154,12 +200,14 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, showT
                 <Box title="1. Tên kênh" right={<button onClick={recheck} disabled={checking} className="flex items-center gap-1 text-primary disabled:opacity-50">{checking ? <Loader size={13} className="animate-spin" /> : <RefreshCw size={13} />} Kiểm tra handle</button>}>
                     <div className="space-y-2">
                         {kit.names.map((n, i) => (
-                            <label key={i} className={`flex items-start gap-3 p-2 rounded-lg border cursor-pointer ${i === nameIdx ? 'border-primary bg-primary/5' : 'border-gray-200 dark:border-gray-700'}`}>
-                                <input type="radio" className="mt-1" checked={i === nameIdx} onChange={() => setNameIdx(i)} />
+                            <label key={i} className={`flex items-start gap-3 p-2 rounded-lg border ${rewriting ? 'cursor-wait opacity-70' : 'cursor-pointer'} ${i === nameIdx ? 'border-primary bg-primary/5' : 'border-gray-200 dark:border-gray-700'}`}>
+                                <input type="radio" className="mt-1" disabled={!!rewriting} checked={i === nameIdx} onChange={() => chooseName(i)} />
                                 <div className="flex-1 min-w-0 text-sm">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <span className="font-bold">{n.name}</span>
                                         <span className="text-gray-500">@{n.handle}</span>
+                                        {kit.custom?.[i] && <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-700 dark:text-blue-300">tự đặt</span>}
+                                        {i === contentFor && <span className="text-[10px] px-1.5 py-0.5 rounded bg-green-500/15 text-green-700 dark:text-green-300">nội dung đang viết cho tên này</span>}
                                         {statusIcon(n.handleStatus)}
                                     </div>
                                     <div className="text-gray-500 text-xs">{n.why}</div>
@@ -169,7 +217,31 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, showT
                             </label>
                         ))}
                     </div>
-                    <p className="text-xs text-gray-500">Chọn một tên để dùng khi tạo kênh trong Hub và đặt tên file. Handle "còn trống" là lúc kiểm tra; hãy đăng ký sớm trên YouTube.</p>
+                    <div className="rounded-lg border border-dashed border-primary/50 p-3 space-y-2">
+                        <div className="text-sm font-semibold">Hoặc tự đặt tên kênh</div>
+                        <div className="flex flex-col md:flex-row gap-2">
+                            <input value={customName} disabled={!!rewriting}
+                                onChange={e => { setCustomName(e.target.value); if (!handleTouched) setCustomHandle(normalizeHandle(e.target.value)); }}
+                                onKeyDown={e => { if (e.key === 'Enter') useCustomName(); }}
+                                placeholder="Gõ tên kênh của anh, VD: Sử Việt Kỳ Thú" className="flex-1 p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm" />
+                            <div className="flex items-center gap-1 md:w-56">
+                                <span className="text-gray-500 text-sm">@</span>
+                                <input value={customHandle} disabled={!!rewriting} onChange={e => { setCustomHandle(normalizeHandle(e.target.value)); setHandleTouched(true); }}
+                                    placeholder="handle" className="flex-1 p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm" />
+                            </div>
+                            <button onClick={useCustomName} disabled={!customName.trim() || !!rewriting} className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold disabled:opacity-60">
+                                <Wand2 size={15} /> Dùng tên này
+                            </button>
+                        </div>
+                    </div>
+                    {rewriting && <p className="text-sm text-primary flex items-center gap-2"><Loader size={14} className="animate-spin" /> Đang viết lại toàn bộ (avatar, ảnh bìa, màu, mô tả, hashtag, từ khóa, tags, định vị) theo tên "{rewriting}"… khoảng 20–40 giây.</p>}
+                    <p className="text-xs text-gray-500">Chọn tên nào thì toàn bộ bộ khởi tạo được viết lại theo tên đó. Handle "còn trống" là tại lúc kiểm tra; hãy đăng ký sớm trên YouTube.</p>
+                    {kit.createdChannelId && onUpdateInHub && (kit.hubNameIndex ?? 0) !== contentFor && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-sm">
+                            <span>Kênh đã tạo trong Hub. Cập nhật tên và DNA theo tên "{kit.names[contentFor]?.name}"?</span>
+                            <button onClick={syncHub} className="px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-semibold">Cập nhật kênh trong Hub</button>
+                        </div>
+                    )}
                 </Box>
 
                 <div className="grid md:grid-cols-2 gap-4">

@@ -34,6 +34,7 @@ interface Props {
     onAddIdeas: (channel: Channel, ideas: { title: string; content: string }[]) => Promise<void>;
     onAppendDna: (channel: Channel, text: string) => Promise<void>;
     onCreateChannelFromKit: (kit: ChannelKit, nameIndex: number) => Promise<string | null>;
+    onUpdateChannelFromKit?: (kit: ChannelKit, nameIndex: number) => Promise<void>;
     scriptRequest: ScriptRequest | null;
     onScriptRequestHandled: () => void;
     onOpenProject: (p: Project) => void;
@@ -446,8 +447,8 @@ export const NicheHunter: React.FC<Props> = (props) => {
                             </div>
                         </div>
                     )}
-                    <KitTab data={data} apiKeys={apiKeys} selectedProvider={selectedProvider} showToast={showToast}
-                        openId={openKitId} setOpenId={setOpenKitId}
+                    <KitTab data={data} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel} showToast={showToast}
+                        openId={openKitId} setOpenId={setOpenKitId} onUpdateInHub={props.onUpdateChannelFromKit}
                         onCreateInHub={async (kit, idx) => {
                             const id = await props.onCreateChannelFromKit(kit, idx);
                             if (id && launch && !launch.channelId) {
