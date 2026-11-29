@@ -3,7 +3,7 @@ import { Project, Channel, User, ProjectStatus, Permission } from '../types';
 import { canCreateProject } from '../utils/permissions';
 import { ProjectCard } from './ProjectCard';
 import { DashboardSummary } from './DashboardSummary';
-import { Loader, PlusCircle, Video, BookOpen, Users, Eye, Share2, AlertTriangle, ExternalLink, HelpCircle, CheckSquare, Trash2, X } from 'lucide-react';
+import { Loader, PlusCircle, Video, BookOpen, Users, Eye, Share2, AlertTriangle, ExternalLink, HelpCircle, CheckSquare, Trash2, X, Archive } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import { getStatusOptions } from '../constants';
 
@@ -23,9 +23,10 @@ interface ProjectListProps {
     onUpdateMultipleStatus: (projectIds: string[], newStatus: ProjectStatus) => void;
     getChannelPermissions: (channelId: string) => Permission[];
     getProjectPermissions: (project: Project) => Permission[];
+    onOpenArchive: (projectIds: string[] | null) => void;
 }
 
-export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions }) => {
+export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions, onOpenArchive }) => {
     const { t, language } = useTranslation();
     const statusOptions = getStatusOptions(t);
     
@@ -242,6 +243,13 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                               {t('projects.deleteSelected').replace('{{count}}', selectedProjectIds.length.toString())}
                           </button>
                           )}
+                          <button
+                              onClick={() => { onOpenArchive(selectedProjectIds); setSelectionMode(false); setSelectedProjectIds([]); }}
+                              className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-lg shadow-lg"
+                              title="Xuất các video đã chọn ra file .zip và gỡ khỏi hệ thống"
+                          >
+                              <Archive size={20} /> Lưu trữ ({selectedProjectIds.length})
+                          </button>
                           {!canDeleteSelected && !canChangeStatusSelected && (
                               <span className="text-sm text-gray-500 italic">Bạn không có quyền sửa/xóa các video đã chọn.</span>
                           )}
@@ -253,6 +261,14 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                   >
                       {selectionMode ? <X size={20} /> : <CheckSquare size={20} />}
                       {selectionMode ? t('projects.cancelSelection') : t('projects.selectMultiple')}
+                  </button>
+                  <button
+                    onClick={() => onOpenArchive(null)}
+                    className="flex items-center gap-2 bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white font-bold py-2 px-4 rounded-lg shadow-lg"
+                    title="Lưu trữ video ít dùng, sao lưu toàn bộ, khôi phục từ file"
+                  >
+                    <Archive size={20} />
+                    <span className="hidden md:inline">Lưu trữ & Khôi phục</span>
                   </button>
                   <button
                     onClick={onAddChannel}

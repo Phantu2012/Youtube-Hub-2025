@@ -20,6 +20,7 @@ import { ShareChannelModal } from './components/ShareChannelModal';
 import { Dream100Modal } from './components/Dream100Modal';
 import { ChannelDashboard } from './components/ChannelDashboard';
 import { ForceDeleteChannelModal } from './components/ForceDeleteChannelModal';
+import { ArchiveModal } from './components/ArchiveModal';
 import { Toast } from './components/Toast';
 import { useTranslation } from './hooks/useTranslation';
 import { DEFAULT_AUTOMATION_STEPS, getDefaultRoles } from './constants';
@@ -121,6 +122,7 @@ const App: React.FC = () => {
     const [shareChannel, setShareChannel] = useState<Channel | null>(null);
     const [dream100Channel, setDream100Channel] = useState<Channel | null>(null);
     const [forceDeleteChannel, setForceDeleteChannel] = useState<Channel | null>(null);
+    const [archiveState, setArchiveState] = useState<{ open: boolean; ids: string[] | null }>({ open: false, ids: null });
 
     // Toast State
     const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -770,6 +772,7 @@ const App: React.FC = () => {
                             onAddChannel={() => setIsSettingsOpen(true)}
                             getChannelPermissions={getPermissionsForChannel}
                             getProjectPermissions={getPermissionsForProject}
+                            onOpenArchive={(ids) => setArchiveState({ open: true, ids })}
                             onAddVideo={(channelId) => {
                                 if (!canCreateProject(getPermissionsForChannel(channelId))) {
                                     showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
@@ -909,6 +912,20 @@ const App: React.FC = () => {
                     channel={dream100Channel}
                     apiKeys={apiKeys}
                     onUpdate={handleUpdateDream100}
+                />
+            )}
+
+            {archiveState.open && (
+                <ArchiveModal
+                    isOpen={archiveState.open}
+                    onClose={() => setArchiveState({ open: false, ids: null })}
+                    user={user}
+                    channels={channels}
+                    projects={projects}
+                    preselectedIds={archiveState.ids}
+                    getProjectPermissions={getPermissionsForProject}
+                    getChannelPermissions={getPermissionsForChannel}
+                    showToast={showToast}
                 />
             )}
 
