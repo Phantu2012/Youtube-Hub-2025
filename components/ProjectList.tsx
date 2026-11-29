@@ -3,7 +3,7 @@ import { Project, Channel, User, ProjectStatus, Permission } from '../types';
 import { canCreateProject } from '../utils/permissions';
 import { ProjectCard } from './ProjectCard';
 import { DashboardSummary } from './DashboardSummary';
-import { Loader, PlusCircle, Video, BookOpen, Users, Eye, Share2, AlertTriangle, ExternalLink, HelpCircle, CheckSquare, Trash2, X, Archive } from 'lucide-react';
+import { Loader, PlusCircle, Video, BookOpen, Users, Eye, Share2, AlertTriangle, ExternalLink, HelpCircle, CheckSquare, Trash2, X, Archive, IdCard, ClipboardList } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import { getStatusOptions } from '../constants';
 
@@ -24,9 +24,10 @@ interface ProjectListProps {
     getChannelPermissions: (channelId: string) => Permission[];
     getProjectPermissions: (project: Project) => Permission[];
     onOpenArchive: (projectIds: string[] | null) => void;
+    onOpenChannelHub?: (channelId: string, tab: 'profile' | 'log') => void;
 }
 
-export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions, onOpenArchive }) => {
+export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions, onOpenArchive, onOpenChannelHub }) => {
     const { t, language } = useTranslation();
     const statusOptions = getStatusOptions(t);
     
@@ -371,6 +372,18 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                                 <div className="flex items-center gap-2">
                                     {!isGhost && (
                                         <>
+                                            {onOpenChannelHub && <button
+                                                onClick={() => onOpenChannelHub(channel.id, 'profile')}
+                                                className="flex items-center gap-2 text-sm bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-500/40 font-bold py-2 px-3 rounded-lg hover:bg-indigo-100"
+                                            >
+                                                <IdCard size={16} /> Hồ sơ kênh
+                                            </button>}
+                                            {onOpenChannelHub && <button
+                                                onClick={() => onOpenChannelHub(channel.id, 'log')}
+                                                className="flex items-center gap-2 text-sm bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border border-gray-300 dark:border-gray-600 font-bold py-2 px-3 rounded-lg hover:bg-gray-200"
+                                            >
+                                                <ClipboardList size={16} /> Nhật ký kênh
+                                            </button>}
                                             {canManageDream100 && <button
                                                 onClick={() => onManageDream100(channel.id)}
                                                 className="flex items-center gap-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-3 rounded-lg shadow-md transition-transform transform hover:scale-105"

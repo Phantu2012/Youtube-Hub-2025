@@ -378,7 +378,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, u
                                                             <>
                                                                 <button type="button" onClick={() => onShareChannel(channel)} className="p-2 text-gray-500 hover:text-green-500" title={t('settings.shareChannel')}><Share2 size={16} /></button>
                                                                 <button type="button" onClick={() => handleLaunchWizard(channel)} className="p-2 text-gray-500 hover:text-purple-500" title={t('settings.buildWithAI')}><Sparkles size={16} /></button>
-                                                                <button type="button" onClick={() => setExpandedLogChannelId(isLogExpanded ? null : channel.id)} className={`p-2 transition-colors ${isLogExpanded ? 'text-blue-500 bg-blue-100 dark:bg-blue-900 rounded-md' : 'text-gray-500 hover:text-blue-500'}`} title={t('settings.channelLog.title')}><ClipboardList size={16} /></button>
+                                                                {/* Nhật ký kênh đã chuyển ra trang Dự án (nút "Nhật ký kênh") */}
                                                                 <button 
                                                                     type="button" 
                                                                     onClick={() => handleDeleteChannelClick(channel.id)} 

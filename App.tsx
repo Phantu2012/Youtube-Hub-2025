@@ -8,6 +8,7 @@ import { fetchFullVideoDetailsForDream100 } from './services/youtubeService';
 import { ChannelKit, kitToDna } from './services/channelKitService';
 import { ScriptRequest } from './components/niche/EngineTab';
 import { normalizeModel } from './services/modelCatalog';
+import { ChannelHubModal } from './components/ChannelHubModal';
 import { competitorTopTitles, generateIdeas } from './services/ideaGenerator';
 import { ideaContent } from './components/niche/IdeasTab';
 import { Header } from './components/Header';
@@ -720,6 +721,13 @@ const App: React.FC = () => {
 
     const nicheData = useNicheData(user?.uid, apiKeys.youtube || '');
     const [scriptRequest, setScriptRequest] = useState<ScriptRequest | null>(null);
+    const [channelHub, setChannelHub] = useState<{ channelId: string; tab: 'profile' | 'log' } | null>(null);
+    const handleSaveChannelLog = async (channelId: string, log: any) => {
+        const channel = channels.find(c => c.id === channelId);
+        if (!channel) return;
+        if (channel.ownerId !== user?.uid) throw new Error('Chỉ chủ kênh mới sửa được nhật ký kênh.');
+        await db.collection('users').doc(channel.ownerId).collection('channels').doc(channelId).update({ log: cleanUndefined(log) });
+    };
 
     const handleWriteScriptFromIdea = (channelId: string, idea: Idea) => {
         setScriptRequest({ channelId, title: idea.title, brief: idea.content || '', ideaId: idea.id });
@@ -886,6 +894,7 @@ const App: React.FC = () => {
                             getChannelPermissions={getPermissionsForChannel}
                             getProjectPermissions={getPermissionsForProject}
                             onOpenArchive={(ids) => setArchiveState({ open: true, ids })}
+                            onOpenChannelHub={(channelId, tab) => setChannelHub({ channelId, tab })}
                             onAddVideo={(channelId) => {
                                 if (!canCreateProject(getPermissionsForChannel(channelId))) {
                                     showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
@@ -995,6 +1004,15 @@ const App: React.FC = () => {
             </div>
             
             {/* Modals */}
+            {channelHub && channels.find(c => c.id === channelHub.channelId) && (() => {
+                const ch = channels.find(c => c.id === channelHub.channelId)!;
+                const kit = nicheData.kits.find(k => k.createdChannelId === ch.id) || null;
+                return (
+                    <ChannelHubModal channel={ch} kit={kit} initialTab={channelHub.tab} canEdit={ch.ownerId === user?.uid}
+                        onClose={() => setChannelHub(null)} onSaveLog={(log) => handleSaveChannelLog(ch.id, log)}
+                        onOpenNiche={() => { setChannelHub(null); setActiveView('niche'); }} showToast={showToast} />
+                );
+            })()}
             <SettingsModal
                 isOpen={isSettingsOpen}
                 onClose={() => setIsSettingsOpen(false)}

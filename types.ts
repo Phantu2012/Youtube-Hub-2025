@@ -69,6 +69,7 @@ export interface ChannelLog {
     videoSource?: string;
     proxyInfo?: string; // Suggested
     notes?: string;
+    checklist?: Record<string, string>; // channel journey checklist: itemId -> date done
 }
 
 export type Permission =
