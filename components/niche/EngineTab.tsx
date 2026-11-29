@@ -36,11 +36,23 @@ interface Props {
     initialCompetitorId?: string | null;
     initialMyChannelId?: string;
     defaultCompetitorId?: string;
+    onGoAutomation?: (channelId?: string) => void;
 }
 
 const inputCls = 'w-full p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm';
 const card = 'p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm';
 const DRAFT_KEY = 'ytbhub-script-draft';
+
+/** Keeps the thumbnail small enough for one Firestore project document (≈450 KB). */
+const shrinkDataUrl = async (url: string, maxChars = 450000): Promise<string> => {
+    if (!url || url.length <= maxChars) return url;
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
+    c.getContext('2d')!.drawImage(img, 0, 0, 1280, 720);
+    let q = 0.85, out = c.toDataURL('image/jpeg', q);
+    while (out.length > maxChars && q > 0.4) { q -= 0.1; out = c.toDataURL('image/jpeg', q); }
+    return out;
+};
 const BUILDER_KEY = 'ytbhub-engine-builder';
 
 const copyText = (t: string, toast: Toast, what = 'nội dung') => navigator.clipboard?.writeText(t).then(() => toast(`Đã sao chép ${what}.`, 'success'), () => toast('Không sao chép được.', 'error'));
@@ -253,7 +265,7 @@ const List: React.FC<{ title: string; items: string[] }> = ({ title, items }) =>
     <div><h4 className="font-semibold text-sm">{title}</h4><ul className="list-disc pl-5 text-sm">{items.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
 ) : null;
 
-const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: Toast; onWrite: () => void; onRebuild: () => void; ai: { apiKeys: ApiKeys; provider: AIProvider; model: AIModel } }> = ({ engine, data, showToast, onWrite, onRebuild, ai }) => {
+export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: Toast; onWrite: () => void; onRebuild: () => void; ai: { apiKeys: ApiKeys; provider: AIProvider; model: AIModel } }> = ({ engine, data, showToast, onWrite, onRebuild, ai }) => {
     const [tab, setTab] = useState<'prompt' | 'decode'>('prompt');
     const [master, setMaster] = useState(engine.prompts.masterPrompt);
     const [titleP, setTitleP] = useState(engine.prompts.titlePrompt);
@@ -359,7 +371,7 @@ const STAGES: { id: WriterStage; label: string }[] = [
     { id: 'review', label: 'Rà soát' }, { id: 'package', label: 'Đóng gói' },
 ];
 
-const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; setEngineId: (id: string) => void; prefill: ScriptRequest | null }> = (p) => {
+export const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; setEngineId: (id: string) => void; prefill: ScriptRequest | null }> = (p) => {
     const { data, apiKeys, selectedProvider, selectedModel, showToast, engine, setEngineId, prefill, onOpenProject, onIdeaDone, channels } = p;
     const ai = { apiKeys, provider: selectedProvider, model: selectedModel };
     const [title, setTitle] = useState(prefill?.title || '');
@@ -368,7 +380,7 @@ const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; setEngi
     const [draft, setDraft] = useState<ScriptDraft | null>(() => { try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { return null; } });
     const [stage, setStage] = useState<WriterStage | null>(null);
     const [progress, setProgress] = useState('');
-    const [thumb, setThumb] = useState('');
+    const [thumbRaw, setThumb] = useState('');
     const [grounded, setGrounded] = useState<boolean | null>(null);
     const stopRef = useRef(false);
 
@@ -410,8 +422,9 @@ const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; setEngi
         finally { setStage('done'); setProgress(''); }
     };
 
-    const saveProject = () => {
+    const saveProject = async () => {
         if (!draft) return;
+        const thumb = await shrinkDataUrl(thumbRaw);
         onOpenProject(draftToProject(draft, engine?.language || 'vi', thumb));
         if (draft.ideaId) onIdeaDone(draft.channelId, draft.ideaId);
     };
@@ -522,7 +535,7 @@ const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; setEngi
 
 export const EngineTab: React.FC<Props> = (props) => {
     const { data, request, onRequestHandled, showToast } = props;
-    const [mode, setMode] = useState<'view' | 'build' | 'write'>(data.engines.length ? 'write' : 'build');
+    const [mode, setMode] = useState<'view' | 'build' | 'write'>(data.engines.length ? 'view' : 'build');
     const [engineId, setEngineId] = useState<string>(data.engines[0]?.id || '');
     const [prefill, setPrefill] = useState<ScriptRequest | null>(null);
     const engine = data.engines.find(e => e.id === engineId) || data.engines[0] || null;
@@ -544,7 +557,7 @@ export const EngineTab: React.FC<Props> = (props) => {
         <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4">
             <div className="space-y-2">
                 <button onClick={() => setMode('build')} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-primary text-white text-sm font-semibold"><Plus size={15} /> Tạo bộ máy từ đối thủ</button>
-                {data.engines.length > 0 && <button onClick={() => setMode('write')} className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold ${mode === 'write' ? 'bg-primary/10 text-primary' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}><PenLine size={15} /> Viết kịch bản</button>}
+                {data.engines.length > 0 && props.onGoAutomation && <button onClick={() => props.onGoAutomation!(engine?.myChannelId)} className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold bg-green-600 text-white"><PenLine size={15} /> Viết kịch bản ở Tự động hóa</button>}
                 <div className="text-xs text-gray-500 px-1 pt-2">Bộ máy đã có ({data.engines.length})</div>
                 {data.engines.map(e => (
                     <div key={e.id} className={`flex items-center gap-1 rounded-lg ${mode === 'view' && engine?.id === e.id ? 'bg-primary/10 text-primary' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}>
@@ -557,8 +570,8 @@ export const EngineTab: React.FC<Props> = (props) => {
                 ))}
             </div>
             <div>
-                {mode === 'build' && <EngineBuilder {...props} onDone={(e) => { setEngineId(e.id); setMode('view'); }} onCancel={() => setMode(data.engines.length ? 'write' : 'build')} />}
-                {mode === 'view' && engine && <EngineView engine={engine} data={data} showToast={showToast} onWrite={() => setMode('write')} onRebuild={() => setMode('build')} ai={{ apiKeys: props.apiKeys, provider: props.selectedProvider, model: props.selectedModel }} />}
+                {mode === 'build' && <EngineBuilder {...props} onDone={(e) => { setEngineId(e.id); setMode('view'); }} onCancel={() => setMode(data.engines.length ? 'view' : 'build')} />}
+                {mode === 'view' && engine && <EngineView engine={engine} data={data} showToast={showToast} onWrite={() => props.onGoAutomation ? props.onGoAutomation(engine.myChannelId) : setMode('write')} onRebuild={() => setMode('build')} ai={{ apiKeys: props.apiKeys, provider: props.selectedProvider, model: props.selectedModel }} />}
                 {mode === 'write' && (engine
                     ? <ScriptWriterPanel {...props} engine={engine} setEngineId={setEngineId} prefill={prefill} />
                     : <div className="text-sm text-gray-500 py-10 text-center">Chưa có bộ máy nào. Bấm "Tạo bộ máy từ đối thủ".</div>)}

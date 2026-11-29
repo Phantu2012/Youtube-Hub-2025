@@ -37,8 +37,7 @@ interface Props {
     onAppendDna: (channel: Channel, text: string) => Promise<void>;
     onCreateChannelFromKit: (kit: ChannelKit, nameIndex: number) => Promise<string | null>;
     onUpdateChannelFromKit?: (kit: ChannelKit, nameIndex: number) => Promise<void>;
-    scriptRequest: ScriptRequest | null;
-    onScriptRequestHandled: () => void;
+    onGoAutomation: (channelId?: string) => void;
     onOpenProject: (p: Project) => void;
     onIdeaDone: (channelId: string, ideaId: string) => Promise<void> | void;
     onSaveProjectDirect: (p: Project) => Promise<string | null>;
@@ -53,7 +52,7 @@ const QUERY_KEY = 'ytbhub-niche-query';
 const FILTER_KEY = 'ytbhub-niche-filters';
 const load = <T,>(k: string, d: T): T => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return d; } };
 
-type Tab = 'find' | 'watch' | 'kit' | 'engine' | 'ideas' | 'auto' | 'formula';
+type Tab = 'find' | 'watch' | 'kit' | 'engine' | 'ideas' | 'formula';
 
 const inputCls = 'w-full p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm';
 
@@ -89,7 +88,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
     const [showHistory, setShowHistory] = useState(false);
     const [engineCompetitor, setEngineCompetitor] = useState<string | null>(null);
     const openEngineBuilder = (id: string) => { setEngineCompetitor(null); setTimeout(() => setEngineCompetitor(id), 0); setTab('engine'); };
-    React.useEffect(() => { if (props.scriptRequest) setTab('engine'); }, [props.scriptRequest]);
+
 
     const ownChannels = useMemo(() => channels, [channels]);
     const ownYtIds = useMemo(() => channels.map(c => c.ytProfile?.youtubeChannelId).filter(Boolean) as string[], [channels]);
@@ -249,7 +248,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
         { id: 'kit', label: `Lập kênh mới (${data.kits.length})`, icon: <Rocket size={16} /> },
         { id: 'engine', label: `Bộ máy kịch bản (${data.engines.length})`, icon: <Cpu size={16} /> },
         { id: 'ideas', label: 'Ý tưởng', icon: <Lightbulb size={16} /> },
-        { id: 'auto', label: 'Chạy tự động', icon: <Bot size={16} /> },
+
         ...(data.formulas.length ? [{ id: 'formula' as Tab, label: `Công thức cũ (${data.formulas.length})`, icon: <FlaskConical size={16} /> }] : []),
     ];
 
@@ -260,7 +259,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
                 <p className="text-sm text-gray-500 dark:text-gray-400">Tìm ngách, giải mã đối thủ, mở kênh mới và cho hệ thống tự viết kịch bản. Câu chữ luôn nguyên bản của kênh mình.</p>
             </div>
 
-            <LaunchBar data={data} channels={channels} activeTab={tab} onGo={(t) => setTab(t as Tab)} onRemoveCompetitor={removeCompetitor} />
+            <LaunchBar data={data} channels={channels} activeTab={tab} onGo={(t) => t === 'auto' ? props.onGoAutomation(launch?.channelId) : setTab(t as Tab)} onRemoveCompetitor={removeCompetitor} />
 
             <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
                 {tabs.map(t => (
@@ -471,7 +470,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
             <div className={tab === 'engine' ? '' : 'hidden'}>
                 <EngineTab data={data} channels={channels} canManageChannel={canManageChannel} results={results}
                     apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel} showToast={showToast}
-                    request={props.scriptRequest} onRequestHandled={props.onScriptRequestHandled}
+                    request={null} onRequestHandled={() => {}} onGoAutomation={props.onGoAutomation}
                     onOpenProject={props.onOpenProject} onIdeaDone={props.onIdeaDone} initialCompetitorId={engineCompetitor}
                     initialMyChannelId={launch?.channelId} defaultCompetitorId={launch?.competitorIds[0]} />
             </div>
@@ -509,13 +508,15 @@ export const NicheHunter: React.FC<Props> = (props) => {
                 <IdeasTab data={data} channels={channels} canManageChannel={canManageChannel} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel}
                     showToast={showToast} onAddIdeas={props.onAddIdeas} defaultChannelId={launch?.channelId}
                     onSaved={(n, chId) => { if (launch && launch.channelId === chId) data.saveLaunch({ ...launch, ideasAdded: (launch.ideasAdded || 0) + n }); }} />
+                {launch?.channelId && (
+                    <div className="mt-4 p-4 rounded-xl bg-green-500/10 border border-green-500/30 flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span>Kênh đã có bộ máy và ý tưởng? Sang <b>Tự động hóa</b> để viết kịch bản và chạy hàng loạt.</span>
+                        <button onClick={() => props.onGoAutomation(launch.channelId)} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-green-600 text-white font-semibold"><Bot size={15} /> Chuyển sang Tự động hóa</button>
+                    </div>
+                )}
             </div>
 
-            <div className={tab === 'auto' ? '' : 'hidden'}>
-                <AutoRunTab data={data} channels={channels} canManageChannel={canManageChannel} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel}
-                    showToast={showToast} onSaveProjectDirect={props.onSaveProjectDirect} onIdeaDone={props.onIdeaDone} defaultChannelId={launch?.channelId}
-                    onScriptSaved={(chId) => { const l = data.activeLaunch; if (l && l.channelId === chId) data.saveLaunch({ ...l, scriptsDone: (l.scriptsDone || 0) + 1 }); }} />
-            </div>
+
 
             {kitFor && (
                 <KitOptionsModal channelTitle={kitFor.title} hasFormula={data.formulas.some(f => f.sourceChannelId === kitFor.id)}

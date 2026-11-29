@@ -1,5 +1,8 @@
 
 
+import { EngineStudio } from './automation/EngineStudio';
+import { NicheData } from './niche/useWatchlist';
+import { ScriptRequest } from './niche/EngineTab';
 import { geminiChain, isRetryableModelError, normalizeModel } from '../services/modelCatalog';
 import React, { useState, useEffect, useRef } from 'react';
 import { GoogleGenAI } from "@google/genai";
@@ -25,6 +28,14 @@ interface AutomationEngineProps {
     globalAutomationSteps: AutomationStep[];
     onWriteScript?: (channelId: string, idea: Idea) => void;
     onSuggestMoreIdeas?: (channelId: string) => Promise<number>;
+    nicheData?: NicheData;
+    projects?: Project[];
+    canManageChannel?: (id: string) => boolean;
+    scriptRequest?: ScriptRequest | null;
+    onScriptRequestHandled?: () => void;
+    onIdeaDone?: (channelId: string, ideaId: string) => Promise<void> | void;
+    onSaveProjectDirect?: (p: Project) => Promise<string | null>;
+    preselectChannelId?: string | null;
 }
 
 interface AutomationInput {
@@ -52,7 +63,7 @@ interface Step5Inputs {
 type StepSettings = Record<number, Record<string, string | number>>;
 
 
-export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, onOpenProjectModal, showToast, apiKeys, selectedProvider, selectedModel, onUpdateIdeas, onUpdateAutomationSteps, globalAutomationSteps, onWriteScript, onSuggestMoreIdeas }) => {
+export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, onOpenProjectModal, showToast, apiKeys, selectedProvider, selectedModel, onUpdateIdeas, onUpdateAutomationSteps, globalAutomationSteps, onWriteScript, onSuggestMoreIdeas, nicheData, projects, canManageChannel, scriptRequest, onScriptRequestHandled, onIdeaDone, onSaveProjectDirect, preselectChannelId }) => {
     const { t } = useTranslation();
     const [selectedChannelId, setSelectedChannelId] = useLocalStorage<string>('automation-selected-channel', '');
     const selectedChannel = channels.find(c => c.id === selectedChannelId);
@@ -80,6 +91,12 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
     const [pausedAtStep, setPausedAtStep] = useLocalStorage<number | null>('automation-paused-step', null);
     const [stepSettings, setStepSettings] = useLocalStorage<StepSettings>('automation-settings', {});
     const [isIdeaBankOpen, setIsIdeaBankOpen] = useState(false);
+    const [studioMode, setStudioMode] = useLocalStorage<'engine' | 'legacy'>('automation-studio-mode', 'engine');
+    const [localRequest, setLocalRequest] = useState<ScriptRequest | null>(null);
+    useEffect(() => { if (preselectChannelId) setSelectedChannelId(preselectChannelId); }, [preselectChannelId]);
+    useEffect(() => {
+        if (scriptRequest) { setSelectedChannelId(scriptRequest.channelId); setStudioMode('engine'); setLocalRequest(scriptRequest); onScriptRequestHandled?.(); }
+    }, [scriptRequest]);
     const [isDream100SelectorOpen, setIsDream100SelectorOpen] = useState(false);
     const [rerunProjectId, setRerunProjectId] = useLocalStorage<string | null>('automation-rerun-project-id', null);
     
@@ -835,7 +852,37 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                 </h1>
             </div>
 
-            <div className="max-w-4xl mx-auto">
+            {(() => {
+                const hasEngine = !!(nicheData && selectedChannelId && nicheData.engines.some(e => e.myChannelId === selectedChannelId));
+                if (!nicheData) return null;
+                return (
+                    <div className="max-w-6xl mx-auto mb-6 space-y-4">
+                        <div className="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm">
+                            <select value={selectedChannelId} onChange={e => setSelectedChannelId(e.target.value)} disabled={isRunning} className="p-2 rounded-lg bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 min-w-[220px]">
+                                <option value="" disabled>{t('automation.selectChannelPlaceholder')}</option>
+                                {sortedChannels.map(c => <option key={c.id} value={c.id}>{c.name}{nicheData.engines.some(e => e.myChannelId === c.id) ? ' ⚙' : ''}</option>)}
+                            </select>
+                            {hasEngine ? (
+                                <div className="flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden text-sm">
+                                    <button onClick={() => setStudioMode('engine')} className={`px-3 py-2 font-semibold ${studioMode === 'engine' ? 'bg-primary text-white' : ''}`}>Bộ máy kịch bản (mới)</button>
+                                    <button onClick={() => setStudioMode('legacy')} className={`px-3 py-2 font-semibold ${studioMode === 'legacy' ? 'bg-primary text-white' : ''}`}>Quy trình 8 bước</button>
+                                </div>
+                            ) : selectedChannelId ? (
+                                <span className="text-sm text-gray-500">Kênh này chưa có Bộ máy kịch bản nên dùng quy trình 8 bước. Tạo bộ máy ở Săn ngách → Bộ máy kịch bản.</span>
+                            ) : null}
+                        </div>
+                        {hasEngine && studioMode === 'engine' && selectedChannel && (
+                            <EngineStudio channel={selectedChannel} channels={channels} projects={projects || []} data={nicheData}
+                                canManageChannel={canManageChannel || (() => true)} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel}
+                                showToast={showToast as any} request={localRequest} onRequestHandled={() => setLocalRequest(null)}
+                                onOpenProject={(p) => onOpenProjectModal(p)} onIdeaDone={onIdeaDone || (() => {})}
+                                onSaveProjectDirect={onSaveProjectDirect || (async () => null)} onOpenIdeaBank={() => setIsIdeaBankOpen(true)} />
+                        )}
+                    </div>
+                );
+            })()}
+
+            <div className={`max-w-4xl mx-auto ${nicheData && selectedChannelId && studioMode === 'engine' && nicheData.engines.some(e => e.myChannelId === selectedChannelId) ? 'hidden' : ''}`}>
                 <div className="bg-light-card dark:bg-dark-card p-6 rounded-xl shadow-lg space-y-6 mb-8">
                     {/* Input Section */}
                      <div className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg">
@@ -1023,7 +1070,12 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
                     onUpdateIdeas={handleUpdateIdeasForChannel}
                     onSelectAsMain={handleSelectIdeaAsMain}
                     onSelectAsNext={handleSelectIdeaAsNext}
-                    onWriteScript={onWriteScript ? (idea) => { setIsIdeaBankOpen(false); onWriteScript(selectedChannel.id, idea); } : undefined}
+                    onWriteScript={(idea) => {
+                        setIsIdeaBankOpen(false);
+                        const hasEngine = !!nicheData?.engines.some(e => e.myChannelId === selectedChannel.id);
+                        if (hasEngine) { setStudioMode('engine'); setLocalRequest({ channelId: selectedChannel.id, title: idea.title, brief: idea.content || '', ideaId: idea.id }); }
+                        else handleSelectIdeaAsMain(idea.content ? `${idea.title}\n${idea.content}` : idea.title);
+                    }}
                     onSuggestMore={onSuggestMoreIdeas ? () => onSuggestMoreIdeas(selectedChannel.id) : undefined}
                     showToast={showToast}
                 />

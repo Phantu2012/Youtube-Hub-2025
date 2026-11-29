@@ -218,6 +218,7 @@ export interface Project {
     seoMetadata?: string;
     visualPrompts?: string;
     storage?: 'local' | 'cloud';
+    scriptEngineId?: string; // written by a channel's Bộ máy kịch bản
     tasks?: Record<string, boolean>;
     updatedAt?: any;
 }

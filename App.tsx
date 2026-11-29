@@ -721,6 +721,7 @@ const App: React.FC = () => {
 
     const nicheData = useNicheData(user?.uid, apiKeys.youtube || '');
     const [scriptRequest, setScriptRequest] = useState<ScriptRequest | null>(null);
+    const [automationChannel, setAutomationChannel] = useState<string | null>(null);
     const [channelHub, setChannelHub] = useState<{ channelId: string; tab: 'profile' | 'log' } | null>(null);
     const handleSaveChannelLog = async (channelId: string, log: any) => {
         const channel = channels.find(c => c.id === channelId);
@@ -731,7 +732,7 @@ const App: React.FC = () => {
 
     const handleWriteScriptFromIdea = (channelId: string, idea: Idea) => {
         setScriptRequest({ channelId, title: idea.title, brief: idea.content || '', ideaId: idea.id });
-        setActiveView('niche');
+        setActiveView('automation');
     };
 
     /** Saves a project straight to Firestore (used by the automatic script queue). */
@@ -961,8 +962,7 @@ const App: React.FC = () => {
                             onAppendDna={handleNicheAppendDna}
                             onCreateChannelFromKit={handleCreateChannelFromKit}
                             onUpdateChannelFromKit={handleUpdateChannelFromKit}
-                            scriptRequest={scriptRequest}
-                            onScriptRequestHandled={() => setScriptRequest(null)}
+                            onGoAutomation={(channelId) => { setAutomationChannel(channelId || null); setActiveView('automation'); }}
                             onOpenProject={(p) => { setEditingProject(p); setIsProjectModalOpen(true); }}
                             onIdeaDone={handleIdeaDone}
                             onSaveProjectDirect={handleSaveProjectDirect}
@@ -987,6 +987,14 @@ const App: React.FC = () => {
                             globalAutomationSteps={globalAutomationSteps}
                             onWriteScript={handleWriteScriptFromIdea}
                             onSuggestMoreIdeas={handleSuggestMoreIdeas}
+                            nicheData={nicheData}
+                            projects={projects}
+                            canManageChannel={(id) => getPermissionsForChannel(id).includes('manage_channel_settings')}
+                            scriptRequest={scriptRequest}
+                            onScriptRequestHandled={() => setScriptRequest(null)}
+                            onIdeaDone={handleIdeaDone}
+                            onSaveProjectDirect={handleSaveProjectDirect}
+                            preselectChannelId={automationChannel}
                         />
                     )}
                     

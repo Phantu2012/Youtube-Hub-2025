@@ -28,5 +28,5 @@ export const LAUNCH_STEPS: { step: LaunchStep; label: string; tab: string }[] = 
     { step: 3, label: 'Lập kênh mới', tab: 'kit' },
     { step: 4, label: 'Bộ máy kịch bản', tab: 'engine' },
     { step: 5, label: 'Ý tưởng', tab: 'ideas' },
-    { step: 6, label: 'Chạy tự động', tab: 'auto' },
+    { step: 6, label: 'Chuyển sang Tự động hóa', tab: 'auto' },
 ];
