@@ -176,19 +176,28 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
                                         <img src={v.thumbnailUrl} alt="" className="w-28 aspect-video object-cover rounded shrink-0" />
                                         <div className="min-w-0 text-sm flex-1">
                                             <a href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer" className="font-semibold hover:text-primary line-clamp-2">{v.title}</a>
-                                            <div className="text-xs text-gray-500">{new Date(v.publishedAt).toLocaleDateString('vi-VN')} · {mins(v.durationSec)} · {formatCompact(v.views, 'vi')} view · <span className={v.breakout ? 'text-orange-600 font-semibold' : ''}>{v.breakout && <Flame size={11} className="inline -mt-0.5" />} x{v.ratio.toFixed(1)}</span></div>
+                                            <div className="text-xs text-gray-500">{new Date(v.publishedAt).toLocaleDateString('vi-VN')} · {mins(v.durationSec)} · {formatCompact(v.views, 'vi')} view · {v.fresh ? <span className="text-gray-400">mới đăng, chưa đủ 7 ngày để so</span> : <span className={v.breakout ? 'text-orange-600 font-semibold' : ''}>{v.breakout && <Flame size={11} className="inline -mt-0.5" />} x{v.ratio.toFixed(1)} so với thường lệ</span>}</div>
                                             {on && t && (
                                                 <div className="text-xs mt-1">
                                                     {t.loading && <span className="flex items-center gap-1 text-gray-500"><Loader size={11} className="animate-spin" /> Đang lấy lời thoại…</span>}
                                                     {t.text && <span className="flex items-center gap-1 text-green-600"><CheckCircle2 size={12} /> {countWords(t.text)} chữ lời thoại ({t.source === 'auto' ? 'phụ đề YouTube' : t.source === 'ai' ? 'Gemini chép lại' : 'anh dán'})</span>}
-                                                    {t.error && <span className="text-red-500">{t.error}</span>}
+                                                    {t.error && <span className="text-red-500" title={t.error}>Không lấy tự động được{/429|quota/i.test(t.error) ? ' (key Gemini đã hết lượt miễn phí hôm nay)' : /bot|sign in/i.test(t.error) ? ' (YouTube chặn máy chủ)' : ''}. Anh dán phụ đề vào ô bên dưới.</span>}
                                                 </div>
                                             )}
                                         </div>
                                     </label>
-                                    {on && t && !t.loading && (t.error || t.source === 'manual' || !t.text) && (
-                                        <textarea value={t.text} onChange={e => setTx(m => ({ ...m, [v.id]: { text: e.target.value, source: 'manual' } }))} rows={4}
-                                            placeholder="Dán lời thoại video vào đây (trên YouTube: ⋯ dưới video → Hiện bản chép lời → chọn hết → sao chép)" className={`${inputCls} mt-2`} />
+                                    {on && (
+                                        <div className="mt-2 space-y-1">
+                                            <div className="flex items-center justify-between text-xs">
+                                                <span className="font-semibold">Lời thoại / phụ đề video này</span>
+                                                <span className={countWords(t?.text || '') > 100 ? 'text-green-600' : 'text-gray-500'}>{countWords(t?.text || '').toLocaleString('vi-VN')} chữ{countWords(t?.text || '') > 0 && countWords(t?.text || '') <= 100 ? ' (cần trên 100 chữ)' : ''}</span>
+                                            </div>
+                                            <textarea value={t?.text || ''} disabled={t?.loading}
+                                                onChange={e => setTx(m => ({ ...m, [v.id]: { text: e.target.value, source: 'manual' } }))} rows={5}
+                                                placeholder="Dán phụ đề vào đây. Cách lấy: mở video trên YouTube → bấm '...thêm' ở phần mô tả → 'Hiện bản chép lời' → bấm ⋮ ở khung bản chép lời → tắt 'Mốc thời gian' → bôi đen toàn bộ chữ → Ctrl+C → dán vào đây (Ctrl+V)."
+                                                className={inputCls} />
+                                            <a href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer" className="text-xs text-primary">Mở video trên YouTube để lấy phụ đề ↗</a>
+                                        </div>
                                     )}
                                 </div>
                             );
@@ -197,9 +206,9 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
                     <button onClick={() => setShowAll(s => !s)} className="text-xs text-primary flex items-center gap-1">{showAll ? <ChevronUp size={13} /> : <ChevronDown size={13} />} {showAll ? 'Thu gọn' : `Xem tất cả ${scan.candidates.length} video để đổi lựa chọn`}</button>
                     <div className="flex flex-wrap items-center gap-2">
                         <button onClick={getTranscripts} disabled={!!busy || picked.length === 0} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-primary text-primary font-semibold text-sm disabled:opacity-60">
-                            <FileText size={15} /> Lấy lời thoại {picked.length} video
+                            <FileText size={15} /> Thử lấy phụ đề tự động
                         </button>
-                        <span className="text-xs text-gray-500">Tự lấy phụ đề; nếu YouTube chặn thì Gemini chép lại; cuối cùng anh có thể dán tay.</span>
+                        <span className="text-xs text-gray-500">Không bắt buộc. Anh có thể dán phụ đề trực tiếp vào ô của từng video ở trên.</span>
                     </div>
                 </div>
             )}

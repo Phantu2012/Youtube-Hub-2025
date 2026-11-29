@@ -21,6 +21,7 @@ export interface CompetitorVideo {
     comments: number;
     ratio: number;             // views / channel median
     breakout: boolean;
+    fresh?: boolean;           // < 7 days old: views not comparable yet
     transcript?: string;
     transcriptSource?: 'auto' | 'ai' | 'manual';
     transcriptLang?: string;
@@ -124,16 +125,20 @@ export const scanCompetitor = async (channelId: string, ytKey: string, now = Dat
     }));
     const long = all.filter(v => v.durationSec > 180);
     const pool = long.length >= 3 ? long : all;
-    const matured = pool.filter(v => (now - new Date(v.publishedAt).getTime()) / DAY >= 3);
+    const age = (v: CompetitorVideo) => (now - new Date(v.publishedAt).getTime()) / DAY;
+    // Fresh uploads have not had time to collect views, so they are neither part of the baseline nor eligible.
+    const matured = pool.filter(v => age(v) >= 7);
     const med = median((matured.length ? matured : pool).map(v => v.views));
-    pool.forEach(v => { v.ratio = med > 0 ? v.views / med : 0; v.breakout = v.ratio >= 2 && (now - new Date(v.publishedAt).getTime()) / DAY >= 1; });
+    pool.forEach(v => { v.fresh = age(v) < 7; v.ratio = med > 0 ? v.views / med : 0; v.breakout = !v.fresh && v.ratio >= 2; });
     const candidates = [...pool].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
     const breakouts = candidates.filter(v => v.breakout);
     let picked = breakouts.slice(0, 3);
     let note = '';
     if (picked.length < 3) {
-        const rest = [...matured].filter(v => !picked.includes(v)).sort((a, b) => b.ratio - a.ratio);
-        note = `Kênh chỉ có ${picked.length} video đạt từ 2 lần lượt xem thường lệ trong 50 video gần nhất; đã bổ sung video có tỉ lệ cao nhất.`;
+        const rest = [...(matured.length ? matured : pool)].filter(v => !picked.includes(v)).sort((a, b) => b.ratio - a.ratio);
+        note = picked.length
+            ? `Chỉ có ${picked.length} video (đăng từ 7 ngày trở lên) đạt từ 2 lần lượt xem thường lệ; đã bổ sung video có tỉ lệ cao nhất.`
+            : 'Chưa có video nào (đăng từ 7 ngày trở lên) đạt từ 2 lần lượt xem thường lệ; đã chọn 3 video có tỉ lệ cao nhất.';
         picked = [...picked, ...rest].slice(0, 3);
     }
     return {
