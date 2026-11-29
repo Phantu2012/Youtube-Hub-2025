@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FlaskConical, Trash2, Lightbulb, Loader, Dna, Copy, ShieldAlert, ChevronRight } from 'lucide-react';
+import { FlaskConical, Trash2, Lightbulb, Loader, Dna, Copy, ShieldAlert, ChevronRight, Rocket } from 'lucide-react';
 import { AIModel, AIProvider, ApiKeys, Channel, User } from '../../types';
 import { NicheData } from './useWatchlist';
 import { OriginalIdea, StyleFormula, formulaToText, generateOriginalIdeas, ideaToContent } from '../../services/styleFormulaService';
@@ -18,6 +18,7 @@ interface Props {
     onAppendDna: (channel: Channel, text: string) => Promise<void>;
     openId: string | null;
     setOpenId: (id: string | null) => void;
+    onKit: (channelId: string) => void;
 }
 
 const Section: React.FC<{ title: string; items: string[] }> = ({ title, items }) => items.length ? (
@@ -27,7 +28,7 @@ const Section: React.FC<{ title: string; items: string[] }> = ({ title, items })
     </div>
 ) : null;
 
-export const FormulaTab: React.FC<Props> = ({ user, channels, data, apiKeys, selectedProvider, selectedModel, showToast, canManageChannel, onAddIdeas, onAppendDna, openId, setOpenId }) => {
+export const FormulaTab: React.FC<Props> = ({ user, channels, data, apiKeys, selectedProvider, selectedModel, showToast, canManageChannel, onAddIdeas, onAppendDna, openId, setOpenId, onKit }) => {
     const formula = data.formulas.find(f => f.id === openId) || data.formulas[0] || null;
     const usable = useMemo(() => channels.filter(c => canManageChannel(c.id)), [channels, canManageChannel]);
     const [targetId, setTargetId] = useState(usable[0]?.id || '');
@@ -99,6 +100,7 @@ export const FormulaTab: React.FC<Props> = ({ user, channels, data, apiKeys, sel
                                 <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">{formula.summary}</p>
                                 {formula.audience && <p className="text-sm mt-1"><b>Khán giả:</b> {formula.audience}</p>}
                             </div>
+                            <button onClick={() => onKit(formula.sourceChannelId)} className="flex items-center gap-1 px-3 py-2 rounded-lg bg-primary text-white text-sm font-semibold shrink-0"><Rocket size={15} /> Lập kênh mới</button>
                             <button onClick={() => { navigator.clipboard?.writeText(formulaToText(formula)); showToast('Đã sao chép.', 'success'); }} title="Sao chép" className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700"><Copy size={16} /></button>
                         </div>
                         <div className="grid md:grid-cols-2 gap-4">

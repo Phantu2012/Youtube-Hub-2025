@@ -7,6 +7,7 @@ export interface UserStore<T extends { id: string }> {
     load: () => Promise<{ items: T[]; mode: StoreMode }>;
     save: (item: T) => Promise<StoreMode>;
     remove: (id: string) => Promise<void>;
+    get: (id: string) => Promise<T | null>;
 }
 
 const stripUndefined = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
@@ -44,6 +45,13 @@ export const createUserStore = <T extends { id: string }>(db: any, uid: string, 
             const items = readLocal().filter(i => i.id !== item.id);
             writeLocal([...items, item]);
             return 'local';
+        },
+        get: async (id: string) => {
+            if (mode === 'cloud') {
+                try { const d = await col().doc(id).get(); if (d.exists) return { ...d.data(), id: d.id } as T; }
+                catch (e) { console.warn(`[${name}] get failed`, e); }
+            }
+            return readLocal().find(i => i.id === id) || null;
         },
         remove: async (id: string) => {
             if (mode === 'cloud') {

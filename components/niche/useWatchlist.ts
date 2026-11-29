@@ -2,13 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../../firebase';
 import { StoreMode, createUserStore } from '../../services/nicheStore';
 import { WatchedChannel, mergeWatch, needsRefresh, refreshWatchlist, unseenAlertCount } from '../../services/watchlistService';
-import { NicheChannel } from '../../services/nicheService';
+import { HISTORY_MAX, NicheChannel, NicheSearchRecord, NicheSearchResults } from '../../services/nicheService';
+import { ChannelKit } from '../../services/channelKitService';
 import { StyleFormula } from '../../services/styleFormulaService';
 
 /** Competitor watchlist + saved formulas for the signed-in user (auto refresh every 12 h). */
 export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => {
     const watchStore = useMemo(() => uid ? createUserStore<WatchedChannel>(db, uid, 'niche_watchlist') : null, [uid]);
     const formulaStore = useMemo(() => uid ? createUserStore<StyleFormula>(db, uid, 'style_formulas') : null, [uid]);
+    const historyStore = useMemo(() => uid ? createUserStore<NicheSearchRecord>(db, uid, 'niche_searches') : null, [uid]);
+    const resultStore = useMemo(() => uid ? createUserStore<NicheSearchResults>(db, uid, 'niche_search_results') : null, [uid]);
+    const kitStore = useMemo(() => uid ? createUserStore<ChannelKit>(db, uid, 'channel_kits') : null, [uid]);
+    const [history, setHistory] = useState<NicheSearchRecord[]>([]);
+    const [kits, setKits] = useState<ChannelKit[]>([]);
     const [watchlist, setWatchlist] = useState<WatchedChannel[]>([]);
     const [formulas, setFormulas] = useState<StyleFormula[]>([]);
     const [mode, setMode] = useState<StoreMode>('cloud');
@@ -18,18 +24,20 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
     const autoDone = useRef(false);
 
     useEffect(() => {
-        if (!watchStore || !formulaStore) return;
+        if (!watchStore || !formulaStore || !historyStore || !kitStore) return;
         let cancelled = false;
         (async () => {
-            const [w, f] = await Promise.all([watchStore.load(), formulaStore.load()]);
+            const [w, f, h, k] = await Promise.all([watchStore.load(), formulaStore.load(), historyStore.load(), kitStore.load()]);
             if (cancelled) return;
             setWatchlist(w.items);
             setFormulas(f.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
-            setMode(w.mode === 'local' || f.mode === 'local' ? 'local' : 'cloud');
+            setHistory(h.items.sort((a, b) => b.at.localeCompare(a.at)));
+            setKits(k.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+            setMode([w, f, h, k].some(x => x.mode === 'local') ? 'local' : 'cloud');
             setLoaded(true);
         })();
         return () => { cancelled = true; };
-    }, [watchStore, formulaStore]);
+    }, [watchStore, formulaStore, historyStore, kitStore]);
 
     const persist = useCallback(async (items: WatchedChannel[]) => {
         if (!watchStore) return;
@@ -92,7 +100,42 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
         await formulaStore?.remove(id);
     }, [formulaStore]);
 
+    const addHistory = useCallback(async (r: NicheSearchRecord) => {
+        if (!historyStore || !resultStore) return;
+        const { results, ...light } = r;
+        const next = [light, ...history.filter(h => h.id !== r.id)];
+        const drop = next.slice(HISTORY_MAX);
+        setHistory(next.slice(0, HISTORY_MAX));
+        const m = await historyStore.save(light);
+        if (m === 'local') setMode('local');
+        if (results) await resultStore.save({ id: r.id, results });
+        for (const d of drop) { await historyStore.remove(d.id); await resultStore.remove(d.id); }
+    }, [historyStore, resultStore, history]);
+
+    const loadHistoryResults = useCallback(async (id: string): Promise<NicheChannel[] | null> => {
+        const r = await resultStore?.get(id);
+        return r?.results || null;
+    }, [resultStore]);
+
+    const removeHistory = useCallback(async (id: string) => {
+        setHistory(prev => prev.filter(p => p.id !== id));
+        await historyStore?.remove(id);
+        await resultStore?.remove(id);
+    }, [historyStore, resultStore]);
+
+    const saveKit = useCallback(async (k: ChannelKit) => {
+        setKits(prev => [k, ...prev.filter(p => p.id !== k.id)]);
+        const m = await kitStore?.save(k);
+        if (m === 'local') setMode('local');
+    }, [kitStore]);
+
+    const removeKit = useCallback(async (id: string) => {
+        setKits(prev => prev.filter(p => p.id !== id));
+        await kitStore?.remove(id);
+    }, [kitStore]);
+
     return {
+        history, addHistory, removeHistory, loadHistoryResults, kits, saveKit, removeKit,
         watchlist, formulas, mode, loaded, refreshing, progress,
         unseen: unseenAlertCount(watchlist),
         refresh, add, remove, markSeen, saveFormula, removeFormula,

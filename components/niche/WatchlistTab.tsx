@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RefreshCw, Loader, Trash2, Flame, Plus, CheckCheck, FlaskConical, ExternalLink } from 'lucide-react';
+import { RefreshCw, Loader, Trash2, Flame, Plus, CheckCheck, FlaskConical, ExternalLink, Rocket } from 'lucide-react';
 import { NicheData } from './useWatchlist';
 import { BREAKOUT_RATIO, BREAKOUT_WINDOW_DAYS, WatchedChannel, resolveChannelInput } from '../../services/watchlistService';
 import { analyseChannels } from '../../services/nicheService';
@@ -11,6 +11,7 @@ interface Props {
     showToast: (message: string, type: 'success' | 'error' | 'info') => void;
     onFormula: (channelId: string) => void;
     busyIds: Record<string, string>;
+    onKit: (channelId: string) => void;
 }
 
 const growth = (w: WatchedChannel, days: number) => {
@@ -23,7 +24,7 @@ const growth = (w: WatchedChannel, days: number) => {
     return { subs: last.subs - base.subs, views: last.views - base.views, videos: last.videos - base.videos };
 };
 
-export const WatchlistTab: React.FC<Props> = ({ data, ytKey, showToast, onFormula, busyIds }) => {
+export const WatchlistTab: React.FC<Props> = ({ data, ytKey, showToast, onFormula, busyIds, onKit }) => {
     const [input, setInput] = useState('');
     const [adding, setAdding] = useState(false);
     const alerts = data.watchlist.flatMap(w => w.alerts.map(a => ({ ...a, channel: w }))).sort((a, b) => b.detectedAt.localeCompare(a.detectedAt));
@@ -125,6 +126,9 @@ export const WatchlistTab: React.FC<Props> = ({ data, ytKey, showToast, onFormul
                                         <td className="p-3 whitespace-nowrap text-right">
                                             <button onClick={() => onFormula(w.id)} disabled={!!busyIds[w.id]} title="Phân tích công thức" className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50">
                                                 {busyIds[w.id] ? <Loader size={16} className="animate-spin" /> : <FlaskConical size={16} />}
+                                            </button>
+                                            <button onClick={() => onKit(w.id)} title="Lập kênh mới từ ngách này" className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-primary">
+                                                <Rocket size={16} />
                                             </button>
                                             <button onClick={() => { if (window.confirm(`Bỏ theo dõi "${w.title}"?`)) data.remove(w.id); }} title="Bỏ theo dõi" className="p-2 rounded hover:bg-red-500/10 text-red-500">
                                                 <Trash2 size={16} />

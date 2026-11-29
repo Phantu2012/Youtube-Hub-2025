@@ -56,11 +56,20 @@ service cloud.firestore {
       allow list, update: if isAdmin();
     }
 
-    // Niche hunting: competitor watchlist + learned style formulas (private to each user)
+    // Niche hunting: watchlist, formulas, search history, channel kits (private to each user)
     match /users/{userId}/niche_watchlist/{itemId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
     match /users/{userId}/style_formulas/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /users/{userId}/niche_searches/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /users/{userId}/niche_search_results/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /users/{userId}/channel_kits/{itemId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 

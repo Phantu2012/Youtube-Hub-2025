@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, Users, Video, Calendar, DollarSign, EyeOff, Bookmark, BookmarkCheck, Layers, FlaskConical, Star, ExternalLink, Loader } from 'lucide-react';
+import { Eye, Users, Video, Calendar, DollarSign, EyeOff, Bookmark, BookmarkCheck, Layers, FlaskConical, Star, ExternalLink, Loader, Rocket } from 'lucide-react';
 import { Channel } from '../../types';
 import { NicheChannel } from '../../services/nicheService';
 import { ChannelAvatar, formatCompact } from '../channelDashboardUtils';
@@ -23,9 +23,10 @@ interface CardProps {
     onSimilar: () => void;
     onFormula: () => void;
     onDream100: () => void;
+    onKit: () => void;
 }
 
-export const NicheChannelCard: React.FC<CardProps> = ({ c, watched, busy, onWatch, onSimilar, onFormula, onDream100 }) => {
+export const NicheChannelCard: React.FC<CardProps> = ({ c, watched, busy, onWatch, onSimilar, onFormula, onDream100, onKit }) => {
     const top = [...c.recentVideos].sort((a, b) => b.views - a.views).slice(0, 3);
     const m = monetLabel[c.monetization];
     const url = c.handle ? `https://www.youtube.com/${c.handle}` : `https://www.youtube.com/channel/${c.id}`;
@@ -82,7 +83,7 @@ export const NicheChannelCard: React.FC<CardProps> = ({ c, watched, busy, onWatc
                 ))}
             </div>
 
-            <div className="mt-auto grid grid-cols-4 border-t border-gray-200 dark:border-gray-700 text-xs">
+            <div className="mt-auto grid grid-cols-5 border-t border-gray-200 dark:border-gray-700 text-xs">
                 <button onClick={onWatch} className={`py-2 flex flex-col items-center gap-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 ${watched ? 'text-primary' : ''}`}>
                     {watched ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}{watched ? 'Đang theo dõi' : 'Theo dõi'}
                 </button>
@@ -90,10 +91,13 @@ export const NicheChannelCard: React.FC<CardProps> = ({ c, watched, busy, onWatc
                     {busy === 'similar' ? <Loader size={16} className="animate-spin" /> : <Layers size={16} />}Kênh tương tự
                 </button>
                 <button onClick={onFormula} disabled={!!busy} className="py-2 flex flex-col items-center gap-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50">
-                    {busy === 'formula' ? <Loader size={16} className="animate-spin" /> : <FlaskConical size={16} />}Phân tích công thức
+                    {busy === 'formula' ? <Loader size={16} className="animate-spin" /> : <FlaskConical size={16} />}Công thức
                 </button>
                 <button onClick={onDream100} className="py-2 flex flex-col items-center gap-0.5 hover:bg-gray-100 dark:hover:bg-gray-800">
                     <Star size={16} />Dream 100
+                </button>
+                <button onClick={onKit} className="py-2 flex flex-col items-center gap-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 text-primary font-semibold">
+                    <Rocket size={16} />Lập kênh mới
                 </button>
             </div>
         </div>

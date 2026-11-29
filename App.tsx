@@ -5,6 +5,7 @@ import { User, Channel, Project, ApiKeys, AIProvider, AIModel, ToastMessage, Aut
 import { NicheHunter } from './components/niche/NicheHunter';
 import { useNicheData } from './components/niche/useWatchlist';
 import { fetchFullVideoDetailsForDream100 } from './services/youtubeService';
+import { ChannelKit, kitToDna } from './services/channelKitService';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
 import { PendingApprovalScreen } from './components/PendingApprovalScreen';
@@ -738,6 +739,26 @@ const App: React.FC = () => {
         await ref.update({ ideas: [...current, ...added] });
     };
 
+    const handleCreateChannelFromKit = async (kit: ChannelKit, nameIndex: number): Promise<string | null> => {
+        if (!user) return null;
+        const n = kit.names[nameIndex] || kit.names[0];
+        if (!n) throw new Error('Bộ khởi tạo chưa có tên kênh.');
+        const ref = db.collection('users').doc(user.uid).collection('channels').doc();
+        const roles = getDefaultRoles(t);
+        const newChannel: Channel = {
+            id: ref.id,
+            ownerId: user.uid,
+            members: {},
+            memberIds: [],
+            name: n.name,
+            dna: kitToDna(kit, nameIndex),
+            roles,
+            rolePermissions: buildRolePermissions(roles),
+        };
+        await ref.set(cleanUndefined(newChannel));
+        return ref.id;
+    };
+
     const handleNicheAppendDna = async (channel: Channel, text: string) => {
         if (channel.ownerId !== user?.uid) throw new Error('Chỉ chủ kênh mới sửa được DNA kênh.');
         const ref = db.collection('users').doc(channel.ownerId).collection('channels').doc(channel.id);
@@ -873,6 +894,7 @@ const App: React.FC = () => {
                             onAddToDream100={handleNicheAddToDream100}
                             onAddIdeas={handleNicheAddIdeas}
                             onAppendDna={handleNicheAppendDna}
+                            onCreateChannelFromKit={handleCreateChannelFromKit}
                         />
                     )}
 

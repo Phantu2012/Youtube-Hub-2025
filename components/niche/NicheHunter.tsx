@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Radar, FlaskConical, Bell, X, ArrowLeft } from 'lucide-react';
+import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Radar, FlaskConical, Bell, X, ArrowLeft, Rocket, History, Trash2, FolderOpen } from 'lucide-react';
 import { AIModel, AIProvider, ApiKeys, Channel, User } from '../../types';
 import {
     DEFAULT_FILTERS, NicheChannel, analyseChannels, NicheFilters, NicheQuery, applyFilters, estimateQuota, guessFaceless,
-    readCache, searchNiche, similarQueryFor, writeCache,
+    readCache, searchNiche, similarQueryFor, writeCache, makeHistoryRecord, NicheSearchRecord,
 } from '../../services/nicheService';
+import { ChannelKit, checkHandles, generateChannelKit } from '../../services/channelKitService';
+import { KitOptionsModal, KitTab } from './KitTab';
 import { analyseFormula } from '../../services/styleFormulaService';
 import { friendlyAIError } from '../../services/channelExpertReview';
 import { NicheData } from './useWatchlist';
@@ -25,6 +27,7 @@ interface Props {
     onAddToDream100: (channel: Channel, videoUrl: string) => Promise<void>;
     onAddIdeas: (channel: Channel, ideas: { title: string; content: string }[]) => Promise<void>;
     onAppendDna: (channel: Channel, text: string) => Promise<void>;
+    onCreateChannelFromKit: (kit: ChannelKit, nameIndex: number) => Promise<string | null>;
 }
 
 const DEFAULT_QUERY: NicheQuery = {
@@ -36,7 +39,7 @@ const QUERY_KEY = 'ytbhub-niche-query';
 const FILTER_KEY = 'ytbhub-niche-filters';
 const load = <T,>(k: string, d: T): T => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return d; } };
 
-type Tab = 'find' | 'watch' | 'formula';
+type Tab = 'find' | 'watch' | 'formula' | 'kit';
 
 const inputCls = 'w-full p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm';
 
@@ -60,16 +63,21 @@ export const NicheHunter: React.FC<Props> = (props) => {
     const [faceBusy, setFaceBusy] = useState(false);
     const [dreamFor, setDreamFor] = useState<NicheChannel | null>(null);
     const [openFormulaId, setOpenFormulaId] = useState<string | null>(null);
+    const [openKitId, setOpenKitId] = useState<string | null>(null);
+    const [kitFor, setKitFor] = useState<NicheChannel | null>(null);
+    const [kitBusy, setKitBusy] = useState(false);
+    const [kitProgress, setKitProgress] = useState('');
+    const [showHistory, setShowHistory] = useState(false);
 
     const ownChannels = useMemo(() => channels, [channels]);
-    const ownYtIds = useMemo(() => channels.map(c => c.ytProfile?.id).filter(Boolean) as string[], [channels]);
+    const ownYtIds = useMemo(() => channels.map(c => c.ytProfile?.youtubeChannelId).filter(Boolean) as string[], [channels]);
     const visible = useMemo(() => applyFilters(results, filters), [results, filters]);
     const watchedIds = useMemo(() => new Set(data.watchlist.map(w => w.id)), [data.watchlist]);
 
     const setQ = (patch: Partial<NicheQuery>) => setQuery(q => { const n = { ...q, ...patch }; localStorage.setItem(QUERY_KEY, JSON.stringify(n)); return n; });
     const setF = (patch: Partial<NicheFilters>) => setFilters(f => { const n = { ...f, ...patch }; localStorage.setItem(FILTER_KEY, JSON.stringify(n)); return n; });
 
-    const run = async (q: NicheQuery, force = false) => {
+    const run = async (q: NicheQuery, force = false, simOf: NicheChannel | null = null) => {
         setError('');
         const cached = !force && readCache(q);
         if (cached) { setResults(cached); showToast('Dùng kết quả đã tìm trong 24 giờ qua (không tốn quota).', 'info'); return cached; }
@@ -78,6 +86,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
             const r = await searchNiche(q, ytKey, setProgress, ownYtIds);
             writeCache(q, r);
             setResults(r);
+            if (r.length) data.addHistory(makeHistoryRecord(q, simOf ? r.filter(x => x.id !== simOf.id) : r, simOf)).catch(e => console.warn('history save failed', e));
             if (!r.length) setError('Không tìm thấy kênh nào. Thử từ khóa khác hoặc nới khoảng thời gian.');
             return r;
         } catch (e: any) {
@@ -91,7 +100,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
         const q = similarQueryFor(c, query);
         if (!similarOf) setPrevResults(results);
         setSimilarOf(c);
-        const r = await run(q);
+        const r = await run(q, false, c);
         if (r) setResults(r.filter(x => x.id !== c.id));
         setBusy(b => { const n = { ...b }; delete n[c.id]; return n; });
     };
@@ -130,10 +139,63 @@ export const NicheHunter: React.FC<Props> = (props) => {
         else { await data.add(c); showToast(`Đã thêm "${c.title}" vào danh sách theo dõi.`, 'success'); }
     };
 
+    /** Resolve a channel (from results, or fetch ≈2 quota units) then open the kit options. */
+    const resolveChannel = async (id: string): Promise<NicheChannel | null> => {
+        const r = results.find(x => x.id === id);
+        if (r) return r;
+        if (!ytKey) { showToast('Cần YouTube API key.', 'error'); return null; }
+        try { const [c] = await analyseChannels([id], ytKey); return c || null; }
+        catch (e: any) { showToast(e?.message || String(e), 'error'); return null; }
+    };
+
+    const openKit = async (idOrChannel: string | NicheChannel) => {
+        if (!aiKey) { showToast(`Chưa có API key ${selectedProvider} trong Cài đặt.`, 'error'); return; }
+        const c = typeof idOrChannel === 'string' ? await resolveChannel(idOrChannel) : idOrChannel;
+        if (c) setKitFor(c);
+    };
+
+    const runKit = async (o: { market: 'vi-mixed' | 'en'; direction: string; useFormula: boolean }) => {
+        if (!kitFor) return;
+        setKitBusy(true);
+        try {
+            setKitProgress('AI đang soạn tên kênh, mô tả, tags, prompt ảnh…');
+            const formula = o.useFormula ? data.formulas.find(f => f.sourceChannelId === kitFor.id) : null;
+            let kit = await generateChannelKit(kitFor, { market: o.market, direction: o.direction, formula, myChannelNames: channels.map(c => c.name) }, ai);
+            if (ytKey && kit.names.length) {
+                setKitProgress('Đang kiểm tra handle trên YouTube…');
+                kit = { ...kit, names: await checkHandles(kit.names, ytKey) };
+            }
+            await data.saveKit(kit);
+            setOpenKitId(kit.id);
+            setKitFor(null);
+            setTab('kit');
+            showToast('Đã tạo Bộ khởi tạo kênh.', 'success');
+        } catch (e: any) {
+            showToast(friendlyAIError(selectedProvider, selectedModel, e), 'error');
+        } finally { setKitBusy(false); setKitProgress(''); }
+    };
+
+    const [reopening, setReopening] = useState<string | null>(null);
+    const reopenHistory = async (h: NicheSearchRecord) => {
+        setReopening(h.id);
+        const saved = h.results || await data.loadHistoryResults(h.id).catch(() => null);
+        setReopening(null);
+        if (!saved) { showToast('Không đọc được kết quả đã lưu của lần tìm này. Bấm "Tìm kênh" để tìm lại.', 'error'); setQuery(h.query); return; }
+        // thumbnails are not stored (derived from the video id)
+        const results = saved.map(c => ({ ...c, recentVideos: c.recentVideos.map(v => ({ ...v, thumbnailUrl: v.thumbnailUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg` })) }));
+        setQuery(h.query);
+        setResults(results);
+        setSimilarOf(null); setPrevResults(null);
+        setError('');
+        setShowHistory(false);
+        showToast(`Mở lại kết quả ngày ${new Date(h.at).toLocaleString('vi-VN')} (không tốn quota).`, 'info');
+    };
+
     const tabs: { id: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
         { id: 'find', label: 'Tìm ngách', icon: <Radar size={16} /> },
         { id: 'watch', label: `Theo dõi đối thủ (${data.watchlist.length})`, icon: <Bell size={16} />, badge: data.unseen },
         { id: 'formula', label: `Công thức & ý tưởng (${data.formulas.length})`, icon: <FlaskConical size={16} /> },
+        { id: 'kit', label: `Bộ khởi tạo kênh (${data.kits.length})`, icon: <Rocket size={16} /> },
     ];
 
     return (
@@ -187,8 +249,11 @@ export const NicheHunter: React.FC<Props> = (props) => {
                             >
                                 {loading ? <Loader size={18} className="animate-spin" /> : <Radar size={18} />} Tìm kênh
                             </button>
+                            <button onClick={() => setShowHistory(s => !s)} className={`flex items-center justify-center gap-2 px-3 py-2 rounded-lg border text-sm ${showHistory ? 'border-primary text-primary' : 'border-gray-300 dark:border-gray-600'}`}>
+                                <History size={16} /> Lịch sử ({data.history.length})
+                            </button>
                             {results.length > 0 && !loading && (
-                                <button onClick={() => run(similarOf ? similarQueryFor(similarOf, query) : query, true)} className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm">Tìm lại (bỏ cache)</button>
+                                <button onClick={() => run(similarOf ? similarQueryFor(similarOf, query) : query, true, similarOf)} className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm">Tìm lại (bỏ cache)</button>
                             )}
                         </div>
 
@@ -216,6 +281,29 @@ export const NicheHunter: React.FC<Props> = (props) => {
                         </div>
                         <div className="text-xs text-gray-500">Ước tính tốn khoảng {estimateQuota(query)} / 10.000 quota YouTube mỗi ngày. Kết quả được giữ 24 giờ để tìm lại không tốn quota.</div>
                     </div>
+
+                    {showHistory && (
+                        <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm space-y-2">
+                            <h3 className="font-bold flex items-center gap-2"><History size={16} /> Lịch sử tìm ngách</h3>
+                            {data.history.length === 0 ? <p className="text-sm text-gray-500">Chưa có lần tìm nào được lưu.</p> : (
+                                <div className="max-h-96 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-800">
+                                    {data.history.map(h => (
+                                        <div key={h.id} className="flex items-center gap-3 py-2 text-sm">
+                                            <div className="flex-1 min-w-0">
+                                                <div className="font-semibold truncate">{h.similarOf ? `Kênh tương tự "${h.similarOf.title}"` : h.query.keywords}</div>
+                                                <div className="text-xs text-gray-500 truncate">
+                                                    {new Date(h.at).toLocaleString('vi-VN')} · {h.resultCount} kênh · video {h.query.videoPublishedWithinDays} ngày{h.query.regionCode ? ` · ${h.query.regionCode}` : ''}{h.topChannels.length ? ` · ${h.topChannels.slice(0, 3).join(', ')}` : ''}
+                                                </div>
+                                            </div>
+                                            <button onClick={() => reopenHistory(h)} disabled={!!reopening} className="flex items-center gap-1 px-2 py-1 rounded text-primary hover:bg-primary/10 disabled:opacity-50">{reopening === h.id ? <Loader size={14} className="animate-spin" /> : <FolderOpen size={14} />} Mở lại</button>
+                                            <button onClick={() => { if (window.confirm('Xóa lần tìm này khỏi lịch sử?')) data.removeHistory(h.id); }} className="p-1 text-red-500 opacity-60 hover:opacity-100"><Trash2 size={14} /></button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            <p className="text-xs text-gray-500">Lưu tối đa 60 lần tìm gần nhất. "Mở lại" hiển thị đúng kết quả lúc đó, không tốn quota; bấm "Tìm lại (bỏ cache)" nếu muốn số liệu mới.</p>
+                        </div>
+                    )}
 
                     <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm">
                         <button onClick={() => setShowFilters(s => !s)} className="flex items-center gap-2 font-semibold text-sm"><SlidersHorizontal size={16} /> Bộ lọc kênh {showFilters ? '▲' : '▼'}</button>
@@ -274,7 +362,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                         {visible.map(c => (
                             <NicheChannelCard key={c.id} c={c} watched={watchedIds.has(c.id)} busy={busy[c.id]}
-                                onWatch={() => toggleWatch(c)} onSimilar={() => findSimilar(c)} onFormula={() => doFormula(c)} onDream100={() => setDreamFor(c)} />
+                                onWatch={() => toggleWatch(c)} onSimilar={() => findSimilar(c)} onFormula={() => doFormula(c)} onDream100={() => setDreamFor(c)} onKit={() => openKit(c)} />
                         ))}
                     </div>
                     {results.length > 0 && visible.length === 0 && !loading && (
@@ -293,11 +381,21 @@ export const NicheHunter: React.FC<Props> = (props) => {
                         catch (e: any) { showToast(e?.message || String(e), 'error'); }
                         finally { setBusy(b => { const n = { ...b }; delete n[id]; return n; }); }
                     }}
-                    busyIds={busy} />
+                    busyIds={busy} onKit={(id) => openKit(id)} />
             )}
 
             {tab === 'formula' && (
-                <FormulaTab {...props} openId={openFormulaId} setOpenId={setOpenFormulaId} />
+                <FormulaTab {...props} openId={openFormulaId} setOpenId={setOpenFormulaId} onKit={(id) => openKit(id)} />
+            )}
+
+            {tab === 'kit' && (
+                <KitTab data={data} apiKeys={apiKeys} selectedProvider={selectedProvider} showToast={showToast}
+                    openId={openKitId} setOpenId={setOpenKitId} onCreateInHub={props.onCreateChannelFromKit} />
+            )}
+
+            {kitFor && (
+                <KitOptionsModal channelTitle={kitFor.title} hasFormula={data.formulas.some(f => f.sourceChannelId === kitFor.id)}
+                    busy={kitBusy} progress={kitProgress} onCancel={() => setKitFor(null)} onConfirm={runKit} />
             )}
 
             {dreamFor && (

@@ -1,0 +1,299 @@
+import React, { useEffect, useState } from 'react';
+import { Copy, Download, Loader, Trash2, Wand2, CheckCircle2, XCircle, HelpCircle, PlusCircle, Image as ImageIcon, AlertTriangle, RefreshCw, Rocket } from 'lucide-react';
+import { AIProvider, ApiKeys } from '../../types';
+import { NicheData } from './useWatchlist';
+import {
+    AVATAR_SIZE, BANNER_SAFE, BANNER_SIZE, ChannelKit, DESCRIPTION_MAX, KitMarket, TAGS_MAX,
+    checkHandles, fullDescription, generateKitImage, kitToText, tagsLength,
+} from '../../services/channelKitService';
+
+type Toast = (message: string, type: 'success' | 'error' | 'info') => void;
+
+const copy = (text: string, showToast: Toast, what = 'nội dung') => {
+    navigator.clipboard?.writeText(text).then(() => showToast(`Đã sao chép ${what}.`, 'success'), () => showToast('Trình duyệt không cho sao chép.', 'error'));
+};
+
+const CopyBtn: React.FC<{ text: string; showToast: Toast; what?: string }> = ({ text, showToast, what }) => (
+    <button onClick={() => copy(text, showToast, what)} title="Sao chép" className="p-1.5 rounded hover:bg-gray-200 dark:hover:bg-gray-700 shrink-0"><Copy size={15} /></button>
+);
+
+const Box: React.FC<{ title: string; right?: React.ReactNode; children: React.ReactNode }> = ({ title, right, children }) => (
+    <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm space-y-2">
+        <div className="flex items-center justify-between gap-2"><h4 className="font-bold">{title}</h4><div className="flex items-center gap-1 text-xs text-gray-500">{right}</div></div>
+        {children}
+    </div>
+);
+
+const Meter: React.FC<{ used: number; max: number }> = ({ used, max }) => (
+    <span className={used > max ? 'text-red-500 font-semibold' : ''}>{used}/{max} ký tự</span>
+);
+
+const PromptRow: React.FC<{ label: string; text: string; showToast: Toast }> = ({ label, text, showToast }) => text ? (
+    <div className="flex gap-2 items-start">
+        <div className="flex-1 min-w-0">
+            <div className="text-xs text-gray-500">{label}</div>
+            <div className="text-sm font-mono bg-gray-100 dark:bg-gray-800 rounded p-2 whitespace-pre-wrap break-words">{text}</div>
+        </div>
+        <CopyBtn text={text} showToast={showToast} what="prompt" />
+    </div>
+) : null;
+
+const saveDataUrl = (dataUrl: string, name: string) => {
+    const a = document.createElement('a');
+    a.href = dataUrl; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+};
+
+const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'kenh';
+
+interface Props {
+    data: NicheData;
+    apiKeys: ApiKeys;
+    selectedProvider: AIProvider;
+    showToast: Toast;
+    openId: string | null;
+    setOpenId: (id: string | null) => void;
+    onCreateInHub: (kit: ChannelKit, nameIndex: number) => Promise<string | null>;
+}
+
+export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, showToast, openId, setOpenId, onCreateInHub }) => {
+    const kit = data.kits.find(k => k.id === openId) || data.kits[0] || null;
+    const [nameIdx, setNameIdx] = useState(0);
+    const [checking, setChecking] = useState(false);
+    const [imgBusy, setImgBusy] = useState<'avatar' | 'banner' | null>(null);
+    const [images, setImages] = useState<Record<string, { avatar?: string; banner?: string }>>({});
+    const [creating, setCreating] = useState(false);
+    const ytKey = apiKeys.youtube || '';
+
+    useEffect(() => { setNameIdx(0); }, [kit?.id]);
+
+    if (!kit) {
+        return <div className="text-center text-sm text-gray-500 py-10">Chưa có bộ khởi tạo nào. Bấm "Lập kênh mới" trên thẻ kênh ở tab Tìm ngách (hoặc trong Theo dõi đối thủ / Công thức).</div>;
+    }
+    const imgs = images[kit.id] || {};
+    const picked = kit.names[nameIdx] || kit.names[0];
+
+    const recheck = async () => {
+        if (!ytKey) { showToast('Cần YouTube API key để kiểm tra handle.', 'error'); return; }
+        setChecking(true);
+        try { const names = await checkHandles(kit.names, ytKey); await data.saveKit({ ...kit, names }); }
+        catch (e: any) { showToast(e?.message || String(e), 'error'); }
+        finally { setChecking(false); }
+    };
+
+    const makeImage = async (kind: 'avatar' | 'banner') => {
+        setImgBusy(kind);
+        try {
+            const url = await generateKitImage(kind, kit, apiKeys, selectedProvider);
+            setImages(m => ({ ...m, [kit.id]: { ...(m[kit.id] || {}), [kind]: url } }));
+        } catch (e: any) { showToast(e?.message || String(e), 'error'); }
+        finally { setImgBusy(null); }
+    };
+
+    const exportTxt = () => {
+        const blob = new Blob([kitToText(kit)], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        saveDataUrl(url, `bo-khoi-tao-${slug(picked?.name || kit.sourceChannelTitle)}.txt`);
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+    };
+
+    const createInHub = async () => {
+        if (!picked) return;
+        if (!window.confirm(`Tạo kênh "${picked.name}" trong Hub, kèm DNA kênh soạn sẵn từ phần định vị?`)) return;
+        setCreating(true);
+        try {
+            const id = await onCreateInHub(kit, nameIdx);
+            if (id) { await data.saveKit({ ...kit, createdChannelId: id }); showToast(`Đã tạo kênh "${picked.name}" trong Quản lý Kênh.`, 'success'); }
+        } catch (e: any) { showToast(e?.message || String(e), 'error'); }
+        finally { setCreating(false); }
+    };
+
+    const statusIcon = (s?: string) => s === 'free' ? <span className="flex items-center gap-1 text-green-600 text-xs"><CheckCircle2 size={14} /> còn trống</span>
+        : s === 'taken' ? <span className="flex items-center gap-1 text-red-500 text-xs"><XCircle size={14} /> đã có người dùng</span>
+        : s === 'invalid' ? <span className="flex items-center gap-1 text-red-500 text-xs"><XCircle size={14} /> không hợp lệ</span>
+        : <span className="flex items-center gap-1 text-gray-500 text-xs"><HelpCircle size={14} /> chưa kiểm tra</span>;
+
+    const desc = fullDescription(kit);
+
+    return (
+        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4">
+            <div className="space-y-1">
+                {data.kits.map(k => (
+                    <div key={k.id} className={`flex items-center gap-1 rounded-lg ${kit.id === k.id ? 'bg-primary/10 text-primary' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}>
+                        <button onClick={() => setOpenId(k.id)} className="flex-1 text-left p-2 min-w-0">
+                            <div className="font-semibold text-sm truncate flex items-center gap-1"><Rocket size={14} /> {k.names[0]?.name || 'Kênh mới'}</div>
+                            <div className="text-xs text-gray-500 truncate">từ ngách "{k.sourceChannelTitle}" · {new Date(k.createdAt).toLocaleDateString('vi-VN')}</div>
+                        </button>
+                        <button onClick={() => { if (window.confirm('Xóa bộ khởi tạo này?')) data.removeKit(k.id); }} className="p-2 text-red-500 opacity-60 hover:opacity-100"><Trash2 size={14} /></button>
+                    </div>
+                ))}
+            </div>
+
+            <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 className="text-lg font-bold">Bộ khởi tạo kênh mới</h3>
+                        <p className="text-xs text-gray-500">Ngách học từ "{kit.sourceChannelTitle}" · {kit.market === 'en' ? 'Kênh tiếng Anh' : 'Tiếng Việt + một phần tiếng Anh'}{kit.direction ? ` · Hướng: ${kit.direction}` : ''}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <button onClick={() => copy(kitToText(kit), showToast, 'toàn bộ')} className="flex items-center gap-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm"><Copy size={15} /> Sao chép tất cả</button>
+                        <button onClick={exportTxt} className="flex items-center gap-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm"><Download size={15} /> Xuất .txt</button>
+                        {kit.createdChannelId
+                            ? <span className="flex items-center gap-1 px-3 py-2 rounded-lg bg-green-500/10 text-green-700 dark:text-green-300 text-sm"><CheckCircle2 size={15} /> Đã tạo trong Hub</span>
+                            : <button onClick={createInHub} disabled={creating} className="flex items-center gap-1 px-3 py-2 rounded-lg bg-primary text-white text-sm font-semibold disabled:opacity-60">
+                                {creating ? <Loader size={15} className="animate-spin" /> : <PlusCircle size={15} />} Tạo kênh này trong Hub
+                            </button>}
+                    </div>
+                </div>
+
+                {kit.warnings.length > 0 && (
+                    <div className="p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-sm text-yellow-800 dark:text-yellow-200 space-y-1">
+                        {kit.warnings.map((w, i) => <div key={i} className="flex gap-2"><AlertTriangle size={14} className="mt-0.5 shrink-0" /> {w}</div>)}
+                    </div>
+                )}
+
+                <Box title="1. Tên kênh" right={<button onClick={recheck} disabled={checking} className="flex items-center gap-1 text-primary disabled:opacity-50">{checking ? <Loader size={13} className="animate-spin" /> : <RefreshCw size={13} />} Kiểm tra handle</button>}>
+                    <div className="space-y-2">
+                        {kit.names.map((n, i) => (
+                            <label key={i} className={`flex items-start gap-3 p-2 rounded-lg border cursor-pointer ${i === nameIdx ? 'border-primary bg-primary/5' : 'border-gray-200 dark:border-gray-700'}`}>
+                                <input type="radio" className="mt-1" checked={i === nameIdx} onChange={() => setNameIdx(i)} />
+                                <div className="flex-1 min-w-0 text-sm">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-bold">{n.name}</span>
+                                        <span className="text-gray-500">@{n.handle}</span>
+                                        {statusIcon(n.handleStatus)}
+                                    </div>
+                                    <div className="text-gray-500 text-xs">{n.why}</div>
+                                </div>
+                                <CopyBtn text={n.name} showToast={showToast} what="tên kênh" />
+                                <CopyBtn text={`@${n.handle}`} showToast={showToast} what="handle" />
+                            </label>
+                        ))}
+                    </div>
+                    <p className="text-xs text-gray-500">Chọn một tên để dùng khi tạo kênh trong Hub và đặt tên file. Handle "còn trống" là lúc kiểm tra; hãy đăng ký sớm trên YouTube.</p>
+                </Box>
+
+                <div className="grid md:grid-cols-2 gap-4">
+                    <Box title={`2. Ảnh đại diện (${AVATAR_SIZE.w}×${AVATAR_SIZE.h} px)`}>
+                        <p className="text-sm">{kit.avatar.concept}</p>
+                        <PromptRow label="Prompt Midjourney" text={kit.avatar.promptMidjourney} showToast={showToast} />
+                        <PromptRow label="Prompt Gemini / ChatGPT" text={kit.avatar.promptGeneral} showToast={showToast} />
+                        <div className="flex items-center gap-2">
+                            <button onClick={() => makeImage('avatar')} disabled={!!imgBusy} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60">
+                                {imgBusy === 'avatar' ? <Loader size={14} className="animate-spin" /> : <Wand2 size={14} />} Tạo ảnh ngay
+                            </button>
+                            {imgs.avatar && <button onClick={() => saveDataUrl(imgs.avatar!, `avatar-${slug(picked?.name || '')}-800x800.png`)} className="flex items-center gap-1 text-sm text-primary"><Download size={14} /> Tải PNG</button>}
+                        </div>
+                        {imgs.avatar && <img src={imgs.avatar} alt="avatar" className="w-32 h-32 rounded-full object-cover border" />}
+                    </Box>
+
+                    <Box title={`3. Ảnh bìa (${BANNER_SIZE.w}×${BANNER_SIZE.h} px)`}>
+                        <p className="text-sm"><b>Chữ trên bìa:</b> {kit.banner.bannerText}{kit.banner.tagline ? ` — ${kit.banner.tagline}` : ''}</p>
+                        <p className="text-sm">{kit.banner.concept}</p>
+                        <PromptRow label="Prompt Midjourney" text={kit.banner.promptMidjourney} showToast={showToast} />
+                        <PromptRow label="Prompt Gemini / ChatGPT" text={kit.banner.promptGeneral} showToast={showToast} />
+                        <div className="flex items-center gap-2">
+                            <button onClick={() => makeImage('banner')} disabled={!!imgBusy} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60">
+                                {imgBusy === 'banner' ? <Loader size={14} className="animate-spin" /> : <Wand2 size={14} />} Tạo ảnh ngay
+                            </button>
+                            {imgs.banner && <button onClick={() => saveDataUrl(imgs.banner!, `banner-${slug(picked?.name || '')}-2560x1440.png`)} className="flex items-center gap-1 text-sm text-primary"><Download size={14} /> Tải PNG</button>}
+                        </div>
+                        {imgs.banner && (
+                            <div className="relative">
+                                <img src={imgs.banner} alt="banner" className="w-full rounded border" />
+                                <div className="absolute border-2 border-dashed border-yellow-400 pointer-events-none"
+                                    style={{ left: `${(1 - BANNER_SAFE.w / BANNER_SIZE.w) * 50}%`, right: `${(1 - BANNER_SAFE.w / BANNER_SIZE.w) * 50}%`, top: `${(1 - BANNER_SAFE.h / BANNER_SIZE.h) * 50}%`, bottom: `${(1 - BANNER_SAFE.h / BANNER_SIZE.h) * 50}%` }} />
+                                <div className="text-[11px] text-gray-500 mt-1">Khung vàng = vùng an toàn {BANNER_SAFE.w}×{BANNER_SAFE.h} (hiện trên mọi thiết bị). AI vẽ chữ có thể sai chính tả, nên thêm chữ bằng Canva/Photoshop nếu cần.</div>
+                            </div>
+                        )}
+                        {!imgs.banner && <p className="text-xs text-gray-500">Đặt tên kênh và khẩu hiệu trong vùng an toàn {BANNER_SAFE.w}×{BANNER_SAFE.h} px ở chính giữa; phần còn lại chỉ để nền.</p>}
+                    </Box>
+                </div>
+
+                <Box title="4. Nhận diện thương hiệu">
+                    <div className="flex flex-wrap gap-3">
+                        {kit.brand.colors.map((c, i) => (
+                            <button key={i} onClick={() => copy(c.hex, showToast, 'mã màu')} className="flex items-center gap-2 text-sm">
+                                <span className="w-8 h-8 rounded border" style={{ background: c.hex }} /> {c.name} <span className="font-mono text-xs text-gray-500">{c.hex}</span>
+                            </button>
+                        ))}
+                    </div>
+                    {kit.brand.fonts.length > 0 && <p className="text-sm"><b>Font:</b> {kit.brand.fonts.join(', ')}</p>}
+                </Box>
+
+                <Box title="5. Mô tả kênh (đã kèm hashtag)" right={<><Meter used={desc.length} max={DESCRIPTION_MAX} /><CopyBtn text={desc} showToast={showToast} what="mô tả" /></>}>
+                    <div className="text-sm whitespace-pre-wrap bg-gray-100 dark:bg-gray-800 rounded p-3">{desc}</div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <b>Hashtag:</b> {kit.hashtags.map(h => <span key={h} className="px-2 py-0.5 rounded bg-primary/10 text-primary">{h}</span>)}
+                        <CopyBtn text={kit.hashtags.join(' ')} showToast={showToast} what="hashtag" />
+                    </div>
+                </Box>
+
+                <div className="grid md:grid-cols-2 gap-4">
+                    <Box title="6. Từ khóa kênh" right={<><Meter used={tagsLength(kit.channelKeywords)} max={TAGS_MAX} /><CopyBtn text={kit.channelKeywords.join(', ')} showToast={showToast} what="từ khóa kênh" /></>}>
+                        <div className="flex flex-wrap gap-1">{kit.channelKeywords.map(t => <span key={t} className="text-xs px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800">{t}</span>)}</div>
+                        <p className="text-xs text-gray-500">Dán vào YouTube Studio → Tùy chỉnh → Thông tin cơ bản / Cài đặt kênh → Từ khóa.</p>
+                    </Box>
+                    <Box title="7. Bộ tags video" right={<><Meter used={tagsLength(kit.videoTags)} max={TAGS_MAX} /><CopyBtn text={kit.videoTags.join(', ')} showToast={showToast} what="tags video" /></>}>
+                        <div className="flex flex-wrap gap-1">{kit.videoTags.map(t => <span key={t} className="text-xs px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800">{t}</span>)}</div>
+                        <p className="text-xs text-gray-500">Dùng làm tags gốc cho mọi video, thêm vài tags riêng theo từng video.</p>
+                    </Box>
+                </div>
+
+                <Box title="8. Định vị kênh">
+                    <div className="text-sm space-y-1">
+                        <p><b>Khán giả:</b> {kit.positioning.audience}</p>
+                        <p><b>Chuyên mục:</b> {kit.positioning.pillars.join(' · ')}</p>
+                        <p><b>Khác biệt:</b> {kit.positioning.differentiation}</p>
+                        <p><b>Lịch đăng:</b> {kit.positioning.uploadSchedule}</p>
+                        <div><b>5 video đầu tiên:</b>
+                            <ol className="list-decimal pl-5">{kit.positioning.firstVideos.map((v, i) => <li key={i}>{v}</li>)}</ol>
+                        </div>
+                    </div>
+                </Box>
+            </div>
+        </div>
+    );
+};
+
+/** Options before generating a kit. */
+export const KitOptionsModal: React.FC<{
+    channelTitle: string;
+    hasFormula: boolean;
+    busy: boolean;
+    progress?: string;
+    onCancel: () => void;
+    onConfirm: (o: { market: KitMarket; direction: string; useFormula: boolean }) => void;
+}> = ({ channelTitle, hasFormula, busy, progress, onCancel, onConfirm }) => {
+    const [market, setMarket] = useState<KitMarket>('vi-mixed');
+    const [direction, setDirection] = useState('');
+    const [useFormula, setUseFormula] = useState(true);
+    return (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={busy ? undefined : onCancel}>
+            <div className="w-full max-w-lg rounded-xl bg-light-card dark:bg-dark-card p-5 space-y-4" onClick={e => e.stopPropagation()}>
+                <h3 className="text-lg font-bold flex items-center gap-2"><Rocket size={18} /> Lập kênh mới từ ngách "{channelTitle}"</h3>
+                <div className="space-y-2 text-sm">
+                    <div className="font-semibold">Thị trường</div>
+                    <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={market === 'vi-mixed'} onChange={() => setMarket('vi-mixed')} /> <span><b>Việt Nam + quốc tế</b> — nội dung tiếng Việt, tags/hashtag có khoảng 30% tiếng Anh, mô tả có đoạn tiếng Anh ngắn.</span></label>
+                    <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={market === 'en'} onChange={() => setMarket('en')} /> <span><b>Kênh tiếng Anh hoàn toàn</b> — cho khán giả quốc tế.</span></label>
+                </div>
+                <label className="block space-y-1 text-sm">
+                    <span className="font-semibold">Hướng đi riêng (không bắt buộc)</span>
+                    <textarea value={direction} onChange={e => setDirection(e.target.value)} rows={2} placeholder="VD: kể chuyện lịch sử Việt bằng bản đồ động, giọng trầm, video 30 phút"
+                        className="w-full p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700" />
+                </label>
+                {hasFormula && (
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={useFormula} onChange={e => setUseFormula(e.target.checked)} /> Dùng công thức đã phân tích của kênh này</label>
+                )}
+                <p className="text-xs text-gray-500"><ImageIcon size={12} className="inline -mt-0.5" /> Tên, hình ảnh sẽ khác kênh mẫu để tránh bị báo mạo danh. Mất khoảng 30–60 giây.</p>
+                {busy && progress && <div className="flex items-center gap-2 text-sm text-gray-500"><Loader size={14} className="animate-spin" /> {progress}</div>}
+                <div className="flex justify-end gap-2">
+                    <button onClick={onCancel} disabled={busy} className="px-4 py-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50">Hủy</button>
+                    <button onClick={() => onConfirm({ market, direction: direction.trim(), useFormula })} disabled={busy}
+                        className="px-4 py-2 rounded-lg bg-primary text-white font-semibold disabled:opacity-60 flex items-center gap-2">
+                        {busy ? <Loader size={16} className="animate-spin" /> : <Wand2 size={16} />} Tạo bộ khởi tạo
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};

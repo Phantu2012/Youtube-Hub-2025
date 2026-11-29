@@ -351,3 +351,36 @@ Chỉ trả về JSON: {"results":[{"id":"<channelId>","faceless":"yes"|"no"|"un
     }
     return result;
 };
+
+// ---------- search history (kept per user, cloud) ----------
+
+export interface NicheSearchRecord {
+    id: string;
+    at: string;
+    query: NicheQuery;
+    similarOf?: { id: string; title: string };
+    resultCount: number;
+    topChannels: string[];          // titles, for the list
+    results?: NicheChannel[];       // trimmed copy (stored separately in niche_search_results)
+}
+
+export interface NicheSearchResults { id: string; results: NicheChannel[] }
+
+export const HISTORY_MAX = 60;
+
+/** Keeps history documents small (Firestore 1 MB limit). */
+export const trimForHistory = (list: NicheChannel[]): NicheChannel[] => list.slice(0, 80).map(c => ({
+    ...c,
+    recentVideos: c.recentVideos.slice(0, 10).map(v => ({ ...v, title: v.title.slice(0, 160), thumbnailUrl: v.thumbnailUrl.includes(`/vi/${v.id}/`) ? '' : v.thumbnailUrl })),
+    matchedVideoIds: c.matchedVideoIds.slice(0, 5),
+}));
+
+export const makeHistoryRecord = (q: NicheQuery, results: NicheChannel[], similarOf?: NicheChannel | null): NicheSearchRecord => ({
+    id: `s-${Date.now()}`,
+    at: new Date().toISOString(),
+    query: q,
+    similarOf: similarOf ? { id: similarOf.id, title: similarOf.title } : undefined,
+    resultCount: results.length,
+    topChannels: results.slice(0, 5).map(r => r.title),
+    results: trimForHistory(results),
+});
