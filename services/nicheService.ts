@@ -169,16 +169,35 @@ export const computeChannelMetrics = (base: Omit<NicheChannel, 'medianViews' | '
     return { ...base, ageDays, medianViews, bestViews, viewsPerSub, uploadsPerWeek, shortsShare, avgDurationSec, monetization, opportunityScore };
 };
 
-export const applyFilters = (list: NicheChannel[], f: NicheFilters): NicheChannel[] => list.filter(c =>
-    (!f.maxChannelAgeDays || c.ageDays <= f.maxChannelAgeDays) &&
-    c.medianViews >= (f.minMedianViews || 0) &&
-    c.viewsPerSub >= (f.minViewsPerSub || 0) &&
-    c.subs >= (f.minSubs || 0) &&
-    (!f.maxSubs || c.subs <= f.maxSubs) &&
-    (!f.maxVideos || c.videoCount <= f.maxVideos) &&
-    (f.format === 'any' || (f.format === 'shorts' ? c.shortsShare >= 0.6 : c.shortsShare < 0.4)) &&
-    (f.monetization === 'any' || (f.monetization === 'likely' ? c.monetization === 'likely' : c.monetization === 'likely' || c.monetization === 'possible')) &&
-    (!f.facelessOnly || c.faceless === 'yes'));
+export type FilterKey = 'maxChannelAgeDays' | 'minMedianViews' | 'minViewsPerSub' | 'minSubs' | 'maxSubs' | 'maxVideos' | 'format' | 'monetization' | 'facelessOnly';
+
+/** One check per filter; faceless is only applied once channels have been classified. */
+const CHECKS: { key: FilterKey; label: (f: NicheFilters) => string; pass: (c: NicheChannel, f: NicheFilters, classified: boolean) => boolean; reset: Partial<NicheFilters> }[] = [
+    { key: 'maxChannelAgeDays', label: f => `kênh già hơn ${f.maxChannelAgeDays} ngày`, pass: (c, f) => !f.maxChannelAgeDays || c.ageDays <= f.maxChannelAgeDays, reset: { maxChannelAgeDays: 0 } },
+    { key: 'minMedianViews', label: f => `view trung bình dưới ${f.minMedianViews.toLocaleString('vi-VN')}`, pass: (c, f) => c.medianViews >= (f.minMedianViews || 0), reset: { minMedianViews: 0 } },
+    { key: 'minViewsPerSub', label: f => `view/sub dưới ${f.minViewsPerSub}`, pass: (c, f) => c.viewsPerSub >= (f.minViewsPerSub || 0), reset: { minViewsPerSub: 0 } },
+    { key: 'minSubs', label: f => `ít hơn ${f.minSubs.toLocaleString('vi-VN')} sub`, pass: (c, f) => c.subs >= (f.minSubs || 0), reset: { minSubs: 0 } },
+    { key: 'maxSubs', label: f => `nhiều hơn ${f.maxSubs.toLocaleString('vi-VN')} sub`, pass: (c, f) => !f.maxSubs || c.subs <= f.maxSubs, reset: { maxSubs: 0 } },
+    { key: 'maxVideos', label: f => `nhiều hơn ${f.maxVideos} video`, pass: (c, f) => !f.maxVideos || c.videoCount <= f.maxVideos, reset: { maxVideos: 0 } },
+    { key: 'format', label: f => f.format === 'shorts' ? 'không phải kênh Shorts' : 'không phải kênh video dài', pass: (c, f) => f.format === 'any' || (f.format === 'shorts' ? c.shortsShare >= 0.6 : c.shortsShare < 0.4), reset: { format: 'any' } },
+    { key: 'monetization', label: () => 'chưa đủ điều kiện kiếm tiền', pass: (c, f) => f.monetization === 'any' || (f.monetization === 'likely' ? c.monetization === 'likely' : c.monetization === 'likely' || c.monetization === 'possible'), reset: { monetization: 'any' } },
+    { key: 'facelessOnly', label: () => 'không phải kênh ẩn mặt', pass: (c, f, classified) => !f.facelessOnly || !classified || c.faceless === 'yes', reset: { facelessOnly: false } },
+];
+
+export const isClassified = (list: NicheChannel[]) => list.some(c => c.faceless);
+
+export const applyFilters = (list: NicheChannel[], f: NicheFilters): NicheChannel[] => {
+    const classified = isClassified(list);
+    return list.filter(c => CHECKS.every(k => k.pass(c, f, classified)));
+};
+
+/** How many channels each active filter removes (counted independently). */
+export const filterBreakdown = (list: NicheChannel[], f: NicheFilters) => {
+    const classified = isClassified(list);
+    return CHECKS.map(k => ({ key: k.key, label: k.label(f), removed: list.filter(c => !k.pass(c, f, classified)).length, reset: k.reset }))
+        .filter(x => x.removed > 0)
+        .sort((a, b) => b.removed - a.removed);
+};
 
 // ---------- YouTube API ----------
 

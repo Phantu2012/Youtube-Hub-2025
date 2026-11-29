@@ -3,7 +3,7 @@ import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Rad
 import { AIModel, AIProvider, ApiKeys, Channel, User } from '../../types';
 import {
     DEFAULT_FILTERS, NicheChannel, analyseChannels, NicheFilters, NicheQuery, applyFilters, estimateQuota, guessFaceless,
-    splitKeywords, readCache, searchNiche, similarQueryFor, writeCache, makeHistoryRecord, NicheSearchRecord,
+    splitKeywords, readCache, searchNiche, filterBreakdown, isClassified, similarQueryFor, writeCache, makeHistoryRecord, NicheSearchRecord,
 } from '../../services/nicheService';
 import { ChannelKit, checkHandles, generateChannelKit } from '../../services/channelKitService';
 import { KitOptionsModal, KitTab } from './KitTab';
@@ -391,7 +391,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
                                     </select></label>
                                 <label className="flex items-center gap-2 col-span-2 md:col-span-4 lg:col-span-8 text-sm">
                                     <input type="checkbox" checked={filters.facelessOnly} onChange={e => setF({ facelessOnly: e.target.checked })} />
-                                    Chỉ kênh ẩn mặt (cần bấm "AI phân loại ẩn mặt" bên dưới)
+                                    Chỉ kênh ẩn mặt {results.length > 0 && !isClassified(results) ? <span className="text-yellow-700 dark:text-yellow-300">(chưa áp dụng — bấm "AI phân loại ẩn mặt" ở dưới trước)</span> : '(cần bấm "AI phân loại ẩn mặt" bên dưới)'}
                                     <button onClick={() => setFilters(() => { localStorage.setItem(FILTER_KEY, JSON.stringify(DEFAULT_FILTERS)); return DEFAULT_FILTERS; })} className="ml-auto text-xs underline text-gray-500">Đặt lại bộ lọc</button>
                                 </label>
                             </div>
@@ -424,9 +424,25 @@ export const NicheHunter: React.FC<Props> = (props) => {
                                 competitor={isCompetitor(c.id)} onCompetitor={() => toggleCompetitor(c)} />
                         ))}
                     </div>
-                    {results.length > 0 && visible.length === 0 && !loading && (
-                        <div className="text-center text-sm text-gray-500 py-8">Không kênh nào qua bộ lọc. Thử nới "Tuổi kênh tối đa" hoặc "View trung bình".</div>
-                    )}
+                    {results.length > 0 && visible.length < results.length && !loading && (() => {
+                        const bd = filterBreakdown(results, filters);
+                        return (
+                            <div className={`p-4 rounded-xl text-sm space-y-2 ${visible.length === 0 ? 'bg-yellow-500/10 border border-yellow-500/30' : 'bg-gray-50 dark:bg-gray-800/50'}`}>
+                                <div className="font-semibold">{visible.length === 0 ? `Tìm thấy ${results.length} kênh nhưng bộ lọc đang ẩn hết.` : `Bộ lọc đang ẩn ${results.length - visible.length}/${results.length} kênh.`} Lý do:</div>
+                                <div className="flex flex-wrap gap-2">
+                                    {bd.map(b => (
+                                        <button key={b.key} onClick={() => setF(b.reset)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-light-card dark:bg-dark-card border border-gray-300 dark:border-gray-600 hover:border-primary">
+                                            <b>{b.removed}</b> kênh {b.label} <span className="text-primary ml-1">· bỏ lọc này</span>
+                                        </button>
+                                    ))}
+                                </div>
+                                {visible.length === 0 && (
+                                    <button onClick={() => setFilters(() => { const f = { ...DEFAULT_FILTERS, maxChannelAgeDays: 0, minMedianViews: 0, format: 'any' as const }; localStorage.setItem(FILTER_KEY, JSON.stringify(f)); return f; })}
+                                        className="px-4 py-2 rounded-lg bg-primary text-white font-semibold">Xem tất cả {results.length} kênh</button>
+                                )}
+                            </div>
+                        );
+                    })()}
                 </>
             )}
 
