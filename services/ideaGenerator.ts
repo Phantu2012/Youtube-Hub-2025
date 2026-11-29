@@ -1,6 +1,7 @@
 import { AIProvider, ApiKeys, Idea, IdeaStatus } from '../types';
 import { callAI, parseJsonLoose } from './aiClient';
-import { ScriptEngine, decodeToText } from './competitorEngine';
+import { ScriptEngine, decodeToText, engineLanguage } from './competitorEngine';
+import { detectLanguage, langRule, wrongLanguage } from './langDetect';
 import { apiGet } from './channelAnalyticsService';
 
 // Ideas for a channel: half re-imagined from the competitor's winning topics, half brand-new topics in the niche.
@@ -59,7 +60,10 @@ export const generateIdeas = async (
     const comp = (opts.competitorTitles || []).slice(0, 30);
     const fromComp = comp.length ? opts.fromCompetitor : 0;
     const fresh = opts.fresh + (opts.fromCompetitor - fromComp);
-    const prompt = `Bạn là trưởng nhóm ý tưởng của kênh YouTube "${opts.channelName}".
+    // the competitor's own language decides: their titles first, then the engine's analysed videos
+    const L = comp.length ? detectLanguage(comp.map(c => c.title), opts.language) : opts.engine ? engineLanguage(opts.engine) : opts.language;
+    const prompt = `${langRule(L)}
+Bạn là trưởng nhóm ý tưởng của kênh YouTube "${opts.channelName}".
 DNA kênh: ${(opts.dna || '(chưa có)').slice(0, 2500)}
 ${opts.engine ? `Công thức đã giải mã từ đối thủ "${opts.engine.competitorTitle}":\n${decodeToText(opts.engine.decode).slice(0, 2500)}\nCông thức tiêu đề: ${opts.engine.prompts.titlePrompt.slice(0, 800)}` : ''}
 ${comp.length ? `Các video của đối thủ (xếp theo lượt xem):\n${comp.map(c => `- ${c.title} (${c.views} views)`).join('\n')}` : ''}
@@ -70,9 +74,14 @@ Hãy đưa ra:
 - ${fromComp} ý tưởng source="competitor": lấy CHỦ ĐỀ đã chứng minh thắng lớn của đối thủ rồi nghĩ lại hoàn toàn theo góc kể mới, sâu hơn, của kênh mình. Không chép tiêu đề; ghi basedOn là tiêu đề video đối thủ được lấy cảm hứng.
 - ${fresh} ý tưởng source="new": chủ đề MỚI trong cùng ngách mà đối thủ chưa làm nhưng khán giả này chắc chắn muốn xem.
 Mỗi ý tưởng: title (tiêu đề hấp dẫn theo công thức, ≤ 70 ký tự, không giật tít sai sự thật), angle (góc kể độc đáo 1-2 câu), hook (câu mở đầu 15 giây).
-Viết bằng ${opts.language === 'vi' ? 'tiếng Việt' : 'tiếng Anh'}.
-Chỉ trả về JSON: {"ideas":[{"title":"","angle":"","hook":"","source":"competitor","basedOn":""}]}`;
-    const j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, prompt, [], { maxTokens: 8000 }));
+title, angle, hook viết HOÀN TOÀN bằng ${L === 'vi' ? 'tiếng Việt có dấu' : 'tiếng Anh'} — cùng ngôn ngữ với kênh đối thủ. basedOn giữ nguyên tiêu đề gốc của đối thủ.
+Chỉ trả về JSON: {"ideas":[{"title":"","angle":"","hook":"","source":"competitor","basedOn":""}]}
+${langRule(L)}`;
+    let j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, prompt, [], { maxTokens: 8000 }));
+    const sample = (x: any) => (Array.isArray(x?.ideas) ? x.ideas : []).map((i: any) => `${i?.title} ${i?.angle} ${i?.hook}`).join(' ');
+    if (wrongLanguage(sample(j), L)) {
+        j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, `${prompt}\n\nCÂU TRẢ LỜI TRƯỚC SAI NGÔN NGỮ. ${langRule(L)} Viết lại toàn bộ.`, [], { maxTokens: 8000 }));
+    }
     const out: GeneratedIdea[] = [];
     for (const i of (Array.isArray(j.ideas) ? j.ideas : [])) {
         const g: GeneratedIdea = { title: str(i?.title), angle: str(i?.angle), hook: str(i?.hook), source: i?.source === 'competitor' ? 'competitor' : 'new', basedOn: str(i?.basedOn) || undefined };

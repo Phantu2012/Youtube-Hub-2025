@@ -4,7 +4,7 @@ import { StoreMode, createUserStore } from '../../services/nicheStore';
 import { WatchedChannel, mergeWatch, needsRefresh, refreshWatchlist, unseenAlertCount } from '../../services/watchlistService';
 import { HISTORY_MAX, NicheChannel, NicheSearchRecord, NicheSearchResults } from '../../services/nicheService';
 import { ChannelKit } from '../../services/channelKitService';
-import { ScriptEngine } from '../../services/competitorEngine';
+import { ScriptEngine, engineLanguage } from '../../services/competitorEngine';
 import { ChannelLaunch } from '../../services/launchService';
 import { StyleFormula } from '../../services/styleFormulaService';
 
@@ -41,7 +41,7 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
             setFormulas(f.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
             setHistory(h.items.sort((a, b) => b.at.localeCompare(a.at)));
             setKits(k.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
-            setEngines(e.items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+            setEngines(e.items.map(x => ({ ...x, language: engineLanguage(x) })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
             setLaunches(l.items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
             setMode([w, f, h, k, e, l].some(x => x.mode === 'local') ? 'local' : 'cloud');
             setLoaded(true);

@@ -1,6 +1,7 @@
 import { AIProvider, ApiKeys } from '../types';
 import { apiGet, parseDuration } from './channelAnalyticsService';
 import { callAI, parseJsonLoose } from './aiClient';
+import { detectLanguage, langRule, wrongLanguage, Lang } from './langDetect';
 
 // "Bộ máy kịch bản": decode HOW a competitor writes (from the transcripts of its 3 newest breakout videos)
 // and turn it into an upgraded master prompt for one of the user's channels.
@@ -249,7 +250,10 @@ export const buildEnginePrompts = async (
 ): Promise<EnginePrompts> => {
     const apiKey = keyOf(ai);
     const words = settings.targetMinutes * WORDS_PER_MINUTE;
-    const prompt = `Bạn là kiến trúc sư prompt cho kênh YouTube "${mine.name}". Dưới đây là bản GIẢI MÃ phương pháp viết của một kênh đối thủ đang thắng lớn trong cùng ngách.
+    const L = settings.language;
+    const langName = L === 'vi' ? 'TIẾNG VIỆT' : 'TIẾNG ANH (American English)';
+    const prompt = `${langRule(L)}
+Bạn là kiến trúc sư prompt cho kênh YouTube "${mine.name}". Dưới đây là bản GIẢI MÃ phương pháp viết của một kênh đối thủ đang thắng lớn trong cùng ngách.
 Hãy viết một PROMPT CHUẨN (master prompt) để AI viết kịch bản cho kênh "${mine.name}": giữ mọi kỹ thuật hiệu quả của đối thủ, khắc phục toàn bộ điểm yếu của họ, và nâng cấp toàn diện:
 - Thời lượng ${settings.targetMinutes} phút (~${words} chữ, ${WORDS_PER_MINUTE} chữ/phút) — dài hơn đối thủ (${decode.avgMinutes} phút) nhưng KHÔNG lê thê: thêm chiều sâu, bối cảnh, nhân vật, xung đột, góc nhìn.
 - Tính GIÁO DỤC cao hơn: dữ kiện thật, có nguồn, giải thích nguyên nhân – hệ quả, nhiều góc nhìn.
@@ -259,7 +263,7 @@ Hãy viết một PROMPT CHUẨN (master prompt) để AI viết kịch bản ch
 - CHỐNG LẶP: không lặp ý, ví dụ, hình ảnh, cách mở câu; mỗi chương một cách dẫn chuyện khác (in medias res, góc nhìn nhân vật, đối thoại, giải mã bằng chứng, so sánh với hôm nay...).
 - GIỮ CHÂN: vòng lặp tò mò lồng nhau, cứ 60-90 giây mở một câu hỏi mới và trả lời một câu hỏi cũ; nhịp câu thay đổi theo cảm xúc.
 - AN TOÀN: đúng sự thật, nêu rõ chỗ còn tranh cãi; không mô tả chi tiết bạo lực; không kích động thù ghét; chủ đề chính trị, lịch sử nhạy cảm trình bày khách quan, phù hợp chính sách YouTube và pháp luật Việt Nam.
-- Viết bằng ${settings.language === 'vi' ? 'tiếng Việt' : 'tiếng Anh'}.
+- Kênh đối thủ và kênh mình dùng ${langName}: kịch bản viết bằng ${langName}.
 
 DNA KÊNH "${mine.name}":
 ${(mine.dna || '(chưa có DNA — tự suy ra giọng kể phù hợp ngách)').slice(0, 3000)}
@@ -274,8 +278,16 @@ Yêu cầu đầu ra:
 - thumbnailPrompt: quy tắc thumbnail (bố cục, màu, chủ thể, tối đa mấy chữ, vị trí chữ) để tạo ảnh nền tiếng Anh + 2 dòng chữ ngắn.
 - packagePrompt: quy tắc viết mô tả (2 dòng đầu, mốc thời gian, kêu gọi), tags (~30% tiếng Anh), hashtag.
 
-Chỉ trả về JSON: {"masterPrompt":"","outlineTemplate":[{"part":"","sharePct":10,"purpose":""}],"titlePrompt":"","thumbnailPrompt":"","packagePrompt":""}`;
-    const j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, prompt, [], { maxTokens: 16000 }));
+NGÔN NGỮ TỪNG TRƯỜNG (bắt buộc):
+- masterPrompt, outlineTemplate (part, purpose), titlePrompt, packagePrompt: viết HOÀN TOÀN bằng ${langName}.
+- thumbnailPrompt: viết bằng tiếng Anh (dùng cho AI tạo ảnh), nhưng 2 dòng chữ trên thumbnail phải bằng ${langName}.
+
+Chỉ trả về JSON: {"masterPrompt":"","outlineTemplate":[{"part":"","sharePct":10,"purpose":""}],"titlePrompt":"","thumbnailPrompt":"","packagePrompt":""}
+${langRule(L)}`;
+    let j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, prompt, [], { maxTokens: 16000 }));
+    if (wrongLanguage(str(j.masterPrompt) + ' ' + str(j.titlePrompt), L)) {
+        j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, `${prompt}\n\nCÂU TRẢ LỜI TRƯỚC SAI NGÔN NGỮ. ${langRule(L)} Viết lại toàn bộ JSON.`, [], { maxTokens: 16000 }));
+    }
     let outline = (Array.isArray(j.outlineTemplate) ? j.outlineTemplate : []).map((p: any) => ({ part: str(p?.part), sharePct: Math.max(1, Number(p?.sharePct) || 0), purpose: str(p?.purpose) })).filter((p: any) => p.part);
     if (!outline.length) outline = decode.structureTemplate.map(p => ({ part: p.part, sharePct: p.sharePct || 10, purpose: p.purpose }));
     const total = outline.reduce((s: number, p: any) => s + p.sharePct, 0) || 1;
@@ -284,6 +296,13 @@ Chỉ trả về JSON: {"masterPrompt":"","outlineTemplate":[{"part":"","sharePc
     if (master.length < 300) throw new Error('AI trả về Prompt chuẩn quá ngắn, hãy thử lại (nên dùng model mạnh hơn).');
     return { masterPrompt: master, outlineTemplate: outline, titlePrompt: str(j.titlePrompt), thumbnailPrompt: str(j.thumbnailPrompt), packagePrompt: str(j.packagePrompt) };
 };
+
+/** Language of a competitor = language of its own titles and transcripts. */
+export const competitorLanguage = (videos: { title?: string; transcript?: string; description?: string }[], fallback: Lang = 'vi'): Lang =>
+    detectLanguage(videos.flatMap(v => [v.title, (v.transcript || '').slice(0, 3000)]), fallback);
+
+/** Language an engine should use: what its competitor is actually written in. */
+export const engineLanguage = (e: ScriptEngine): Lang => competitorLanguage(e.videos || [], e.language);
 
 export const trimVideosForStore = (videos: CompetitorVideo[]): CompetitorVideo[] =>
     videos.map(v => ({ ...v, description: v.description.slice(0, 3000), transcript: (v.transcript || '').slice(0, 2500) }));  // excerpt only: keeps the engine list light
@@ -298,14 +317,18 @@ export const UPGRADE_PRESET = `Nâng cấp lên mức AN TOÀN NHẤT và CUỐN
 /** Rewrites the master prompt following the user's instruction (keeps structure and {{TITLE}}). */
 export const upgradeMasterPrompt = async (engine: ScriptEngine, current: string, instruction: string, ai: AI): Promise<string> => {
     const apiKey = keyOf(ai);
-    const prompt = `Bạn là kiến trúc sư prompt. Dưới đây là PROMPT CHUẨN đang dùng để viết kịch bản cho kênh YouTube "${engine.myChannelName}".
+    const L = engineLanguage(engine);
+    const prompt = `${langRule(L)}
+Bạn là kiến trúc sư prompt. Dưới đây là PROMPT CHUẨN đang dùng để viết kịch bản cho kênh YouTube "${engine.myChannelName}".
 Hãy NÂNG CẤP prompt theo yêu cầu của chủ kênh, giữ nguyên các mục đang tốt, giữ biến {{TITLE}}, không làm prompt ngắn đi trừ khi được yêu cầu.
 YÊU CẦU NÂNG CẤP: ${instruction || UPGRADE_PRESET}
 
 PROMPT HIỆN TẠI:
 ${current}
 
-Chỉ trả về JSON: {"masterPrompt":"<prompt đã nâng cấp>","changes":["thay đổi chính"]}`;
+Prompt sau nâng cấp phải viết HOÀN TOÀN bằng ${L === 'vi' ? 'tiếng Việt' : 'tiếng Anh'} (đúng ngôn ngữ kênh đối thủ).
+Chỉ trả về JSON: {"masterPrompt":"<prompt đã nâng cấp>","changes":["thay đổi chính"]}
+${langRule(L)}`;
     const j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, prompt, [], { maxTokens: 16000 }));
     const out = str(j.masterPrompt);
     if (out.length < 300) throw new Error('AI trả về prompt quá ngắn, hãy thử lại.');

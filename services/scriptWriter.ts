@@ -81,18 +81,8 @@ E. ĐỊNH DẠNG CHO GIỌNG ĐỌC (TTS)
 
 const fill = (tpl: string, title: string) => (tpl || '').replace(/\{\{\s*TITLE\s*\}\}/g, title);
 
-/** Hard output-language rule, put at the very top and bottom of every prompt (instructions may be written in Vietnamese). */
-export const langRule = (lang: 'vi' | 'en') => lang === 'en'
-    ? '>>> OUTPUT LANGUAGE: ENGLISH ONLY. The instructions below may be written in Vietnamese, but EVERYTHING you output (narration, chapter titles, key points, titles, description, tags, hashtags, comments) must be in natural, fluent American English. Never output Vietnamese. <<<'
-    : '>>> NGÔN NGỮ ĐẦU RA: TIẾNG VIỆT. Mọi nội dung xuất ra phải bằng tiếng Việt tự nhiên (trừ phần tags/hashtag tiếng Anh khi được yêu cầu). <<<';
-
-const VI_MARKS = /[ăâđêôơưạảãàáằắẳẵặầấẩẫậẹẻẽèéềếểễệịỉĩìíọỏõòóồốổỗộờớởỡợụủũùúừứửữựỵỷỹỳý]/gi;
-/** True when a text that should be English is mostly Vietnamese. */
-export const wrongLanguage = (text: string, lang: 'vi' | 'en') => {
-    const letters = (text.match(/\p{L}/gu) || []).length || 1;
-    const vi = (text.match(VI_MARKS) || []).length / letters;
-    return lang === 'en' ? vi > 0.08 : vi < 0.01 && letters > 200;
-};
+export { langRule, wrongLanguage } from './langDetect';
+import { langRule, wrongLanguage } from './langDetect';
 
 // ---- stage 1: research ----
 export const researchTopic = async (title: string, brief: string | undefined, engine: ScriptEngine, ai: AI): Promise<{ text: string; grounded: boolean }> => {

@@ -80,7 +80,7 @@ export const EngineStudio: React.FC<Props> = (p) => {
                     </select>
                 )}
                 <EngineView engine={engine} data={data} showToast={p.showToast} onWrite={() => setTab('write')} onRebuild={() => p.showToast('Phân tích lại đối thủ ở Săn ngách → Bộ máy kịch bản.', 'info')}
-                    ai={{ apiKeys: p.apiKeys, provider: p.selectedProvider, model: p.selectedModel }} />
+                    ai={{ apiKeys: p.apiKeys, provider: p.selectedProvider, model: p.selectedModel }} dna={p.channels.find(c => c.id === engine.myChannelId)?.dna} />
             </div>
             <div className={tab === 'saved' ? '' : 'hidden'}>
                 <div className="rounded-xl bg-light-card dark:bg-dark-card shadow-sm divide-y divide-gray-100 dark:divide-gray-800">

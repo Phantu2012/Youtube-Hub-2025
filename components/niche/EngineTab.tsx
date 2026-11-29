@@ -6,7 +6,7 @@ import { NicheChannel } from '../../services/nicheService';
 import { resolveChannelInput } from '../../services/watchlistService';
 import {
     CompetitorScan, CompetitorVideo, ScriptEngine, WORDS_PER_MINUTE, buildEnginePrompts, countWords, decodeCompetitor,
-    fetchTranscript, scanCompetitor, suggestMinutes, trimVideosForStore, upgradeMasterPrompt, UPGRADE_PRESET,
+    fetchTranscript, scanCompetitor, competitorLanguage, suggestMinutes, trimVideosForStore, upgradeMasterPrompt, UPGRADE_PRESET,
 } from '../../services/competitorEngine';
 import {
     ScriptDraft, WriterStage, draftScriptText, draftWords, writeChapter, runScriptPipeline, newDraft, StopError, draftToProject,
@@ -15,6 +15,7 @@ import { friendlyAIError } from '../../services/channelExpertReview';
 import { formatCompact } from '../channelDashboardUtils';
 import { ThumbnailStudio } from './ThumbnailStudio';
 import { analyseChapter } from '../../services/scriptQuality';
+import { langLabel, wrongLanguage } from '../../services/langDetect';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 
@@ -118,7 +119,7 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
             if (tx[v.id]?.text) continue;
             setTx(m => ({ ...m, [v.id]: { text: '', loading: true } }));
             try {
-                const r = await fetchTranscript(v, apiKeys, p.channels.find(c => c.id === myId)?.dna?.match(/tiếng anh|english/i) ? 'en' : 'vi');
+                const r = await fetchTranscript(v, apiKeys, competitorLanguage(scan?.candidates || []));
                 setTx(m => ({ ...m, [v.id]: { text: r.text, source: r.source } }));
             } catch (e: any) {
                 setTx(m => ({ ...m, [v.id]: { text: '', error: e?.message || String(e) } }));
@@ -136,7 +137,7 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
             setBusy('AI đang giải mã cách đối thủ viết (1–2 phút)…');
             const decode = await decodeCompetitor(scan, vids, ai);
             setBusy('AI đang đóng gói thành Prompt chuẩn cho kênh của anh…');
-            const lang: 'vi' | 'en' = /english|tiếng anh/i.test(mine.dna || '') ? 'en' : 'vi';
+            const lang = competitorLanguage([...vids, ...scan.candidates]);  // follow the competitor's own language
             const prompts = await buildEnginePrompts(decode, { name: mine.name, dna: mine.dna }, { targetMinutes: minutes, language: lang }, ai);
             const now = new Date().toISOString();
             const existing = data.engines.find(e => e.competitorChannelId === scan.channelId && e.myChannelId === mine.id);
@@ -265,7 +266,7 @@ const List: React.FC<{ title: string; items: string[] }> = ({ title, items }) =>
     <div><h4 className="font-semibold text-sm">{title}</h4><ul className="list-disc pl-5 text-sm">{items.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
 ) : null;
 
-export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: Toast; onWrite: () => void; onRebuild: () => void; ai: { apiKeys: ApiKeys; provider: AIProvider; model: AIModel } }> = ({ engine, data, showToast, onWrite, onRebuild, ai }) => {
+export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: Toast; onWrite: () => void; onRebuild: () => void; ai: { apiKeys: ApiKeys; provider: AIProvider; model: AIModel }; dna?: string }> = ({ engine, data, showToast, onWrite, onRebuild, ai, dna }) => {
     const [tab, setTab] = useState<'prompt' | 'decode'>('prompt');
     const [master, setMaster] = useState(engine.prompts.masterPrompt);
     const [titleP, setTitleP] = useState(engine.prompts.titlePrompt);
@@ -281,6 +282,16 @@ export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showT
         await data.saveEngine({ ...engine, targetMinutes: minutes, prompts: { ...engine.prompts, masterPrompt: master, titlePrompt: titleP, thumbnailPrompt: thumbP, packagePrompt: packP }, updatedAt: new Date().toISOString() });
         showToast('Đã lưu bộ câu lệnh của kênh.', 'success');
     };
+    const promptsWrongLang = wrongLanguage(`${engine.prompts.masterPrompt} ${engine.prompts.titlePrompt}`, engine.language);
+    const relang = async () => {
+        setUpgrading(true);
+        try {
+            const pr = await buildEnginePrompts(engine.decode, { name: engine.myChannelName, dna }, { targetMinutes: minutes, language: engine.language }, ai);
+            await data.saveEngine({ ...engine, prompts: pr, updatedAt: new Date().toISOString() });
+            showToast(`Đã viết lại bộ câu lệnh bằng ${langLabel(engine.language)}.`, 'success');
+        } catch (e: any) { showToast(friendlyAIError(ai.provider, ai.model, e), 'error'); }
+        finally { setUpgrading(false); }
+    };
     const upgrade = async () => {
         setUpgrading(true);
         try { setMaster(await upgradeMasterPrompt(engine, master, instruction, ai)); showToast('AI đã nâng cấp prompt. Xem lại rồi bấm "Lưu".', 'info'); }
@@ -293,13 +304,19 @@ export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showT
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h3 className="text-lg font-bold">Bộ máy: "{engine.myChannelName}" ← học từ "{engine.competitorTitle}"</h3>
-                    <p className="text-xs text-gray-500">Đối thủ trung bình {d.avgMinutes} phút → mình {engine.targetMinutes} phút · cập nhật {new Date(engine.updatedAt).toLocaleString('vi-VN')}</p>
+                    <p className="text-xs text-gray-500">Ngôn ngữ: <b>{langLabel(engine.language)}</b> (theo kênh đối thủ) · Đối thủ trung bình {d.avgMinutes} phút → mình {engine.targetMinutes} phút · cập nhật {new Date(engine.updatedAt).toLocaleString('vi-VN')}</p>
                 </div>
                 <div className="flex gap-2">
                     <button onClick={onRebuild} className="flex items-center gap-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm"><RefreshCw size={14} /> Phân tích lại</button>
                     <button onClick={onWrite} className="flex items-center gap-1 px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold"><PenLine size={15} /> Viết kịch bản</button>
                 </div>
             </div>
+            {promptsWrongLang && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/40 text-sm">
+                    <span className="flex items-center gap-2"><AlertTriangle size={16} className="text-yellow-600" /> Bộ câu lệnh này đang sai ngôn ngữ: kênh đối thủ dùng <b>{langLabel(engine.language)}</b>.</span>
+                    <button onClick={relang} disabled={upgrading} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-yellow-600 text-white text-sm font-semibold disabled:opacity-50">{upgrading ? <Loader size={14} className="animate-spin" /> : <RefreshCw size={14} />} Viết lại bằng {langLabel(engine.language)}</button>
+                </div>
+            )}
             <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700">
                 {[['prompt', 'Prompt chuẩn'], ['decode', 'Giải mã đối thủ']].map(([id, l]) => (
                     <button key={id} onClick={() => setTab(id as any)} className={`px-3 py-2 text-sm font-semibold border-b-2 -mb-px ${tab === id ? 'border-primary text-primary' : 'border-transparent text-gray-500'}`}>{l}</button>
@@ -571,7 +588,7 @@ export const EngineTab: React.FC<Props> = (props) => {
             </div>
             <div>
                 {mode === 'build' && <EngineBuilder {...props} onDone={(e) => { setEngineId(e.id); setMode('view'); }} onCancel={() => setMode(data.engines.length ? 'view' : 'build')} />}
-                {mode === 'view' && engine && <EngineView engine={engine} data={data} showToast={showToast} onWrite={() => props.onGoAutomation ? props.onGoAutomation(engine.myChannelId) : setMode('write')} onRebuild={() => setMode('build')} ai={{ apiKeys: props.apiKeys, provider: props.selectedProvider, model: props.selectedModel }} />}
+                {mode === 'view' && engine && <EngineView engine={engine} data={data} showToast={showToast} onWrite={() => props.onGoAutomation ? props.onGoAutomation(engine.myChannelId) : setMode('write')} onRebuild={() => setMode('build')} ai={{ apiKeys: props.apiKeys, provider: props.selectedProvider, model: props.selectedModel }} dna={props.channels.find(c => c.id === engine.myChannelId)?.dna} />}
                 {mode === 'write' && (engine
                     ? <ScriptWriterPanel {...props} engine={engine} setEngineId={setEngineId} prefill={prefill} />
                     : <div className="text-sm text-gray-500 py-10 text-center">Chưa có bộ máy nào. Bấm "Tạo bộ máy từ đối thủ".</div>)}
