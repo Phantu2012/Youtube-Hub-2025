@@ -283,3 +283,20 @@ Chỉ trả về JSON: {"masterPrompt":"","outlineTemplate":[{"part":"","sharePc
 
 export const trimVideosForStore = (videos: CompetitorVideo[]): CompetitorVideo[] =>
     videos.map(v => ({ ...v, description: v.description.slice(0, 3000), transcript: (v.transcript || '').slice(0, 2500) }));  // excerpt only: keeps the engine list light
+
+/** Rewrites the master prompt following the user's instruction (keeps structure and {{TITLE}}). */
+export const upgradeMasterPrompt = async (engine: ScriptEngine, current: string, instruction: string, ai: AI): Promise<string> => {
+    const apiKey = keyOf(ai);
+    const prompt = `Bạn là kiến trúc sư prompt. Dưới đây là PROMPT CHUẨN đang dùng để viết kịch bản cho kênh YouTube "${engine.myChannelName}".
+Hãy NÂNG CẤP prompt theo yêu cầu của chủ kênh, giữ nguyên các mục đang tốt, giữ biến {{TITLE}}, không làm prompt ngắn đi trừ khi được yêu cầu.
+YÊU CẦU NÂNG CẤP: ${instruction || 'Làm kịch bản cuốn hút hơn, giàu kiến thức hơn, cảm xúc hơn, giữ chân người xem tốt hơn.'}
+
+PROMPT HIỆN TẠI:
+${current}
+
+Chỉ trả về JSON: {"masterPrompt":"<prompt đã nâng cấp>","changes":["thay đổi chính"]}`;
+    const j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, prompt, [], { maxTokens: 16000 }));
+    const out = str(j.masterPrompt);
+    if (out.length < 300) throw new Error('AI trả về prompt quá ngắn, hãy thử lại.');
+    return out;
+};

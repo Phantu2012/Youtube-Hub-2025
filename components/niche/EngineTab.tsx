@@ -6,10 +6,10 @@ import { NicheChannel } from '../../services/nicheService';
 import { resolveChannelInput } from '../../services/watchlistService';
 import {
     CompetitorScan, CompetitorVideo, ScriptEngine, WORDS_PER_MINUTE, buildEnginePrompts, countWords, decodeCompetitor,
-    fetchTranscript, scanCompetitor, suggestMinutes, trimVideosForStore,
+    fetchTranscript, scanCompetitor, suggestMinutes, trimVideosForStore, upgradeMasterPrompt,
 } from '../../services/competitorEngine';
 import {
-    ScriptDraft, WriterStage, draftScriptText, draftWords, outlineScript, packageScript, researchTopic, reviewScript, writeChapter,
+    ScriptDraft, WriterStage, draftScriptText, draftWords, writeChapter, runScriptPipeline, newDraft, StopError, draftToProject,
 } from '../../services/scriptWriter';
 import { friendlyAIError } from '../../services/channelExpertReview';
 import { formatCompact } from '../channelDashboardUtils';
@@ -33,6 +33,8 @@ interface Props {
     onOpenProject: (p: Project) => void;
     onIdeaDone: (channelId: string, ideaId: string) => void;
     initialCompetitorId?: string | null;
+    initialMyChannelId?: string;
+    defaultCompetitorId?: string;
 }
 
 const inputCls = 'w-full p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm';
@@ -51,7 +53,7 @@ const mins = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec %
 // ======================= builder =======================
 
 const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCancel: () => void }> = (p) => {
-    const { data, channels, canManageChannel, results, apiKeys, selectedProvider, selectedModel, showToast, onDone, onCancel, initialCompetitorId } = p;
+    const { data, channels, canManageChannel, results, apiKeys, selectedProvider, selectedModel, showToast, onDone, onCancel, initialCompetitorId, initialMyChannelId, defaultCompetitorId } = p;
     const ytKey = apiKeys.youtube || '';
     const ai = { apiKeys, provider: selectedProvider, model: selectedModel };
     const myChannels = channels.filter(c => canManageChannel(c.id));
@@ -62,9 +64,9 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
         return Array.from(m.entries());
     }, [data.watchlist, results]);
 
-    const [competitorId, setCompetitorId] = useState(initialCompetitorId || competitorOptions[0]?.[0] || '');
+    const [competitorId, setCompetitorId] = useState(initialCompetitorId || defaultCompetitorId || competitorOptions[0]?.[0] || '');
     const [link, setLink] = useState('');
-    const [myId, setMyId] = useState(myChannels[0]?.id || '');
+    const [myId, setMyId] = useState(initialMyChannelId && myChannels.some(c => c.id === initialMyChannelId) ? initialMyChannelId : (myChannels[0]?.id || ''));
     const [scan, setScan] = useState<CompetitorScan | null>(null);
     const [picked, setPicked] = useState<string[]>([]);
     const [tx, setTx] = useState<Record<string, { text: string; source?: string; error?: string; loading?: boolean }>>({});
@@ -238,14 +240,28 @@ const List: React.FC<{ title: string; items: string[] }> = ({ title, items }) =>
     <div><h4 className="font-semibold text-sm">{title}</h4><ul className="list-disc pl-5 text-sm">{items.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
 ) : null;
 
-const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: Toast; onWrite: () => void; onRebuild: () => void }> = ({ engine, data, showToast, onWrite, onRebuild }) => {
+const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: Toast; onWrite: () => void; onRebuild: () => void; ai: { apiKeys: ApiKeys; provider: AIProvider; model: AIModel } }> = ({ engine, data, showToast, onWrite, onRebuild, ai }) => {
     const [tab, setTab] = useState<'prompt' | 'decode'>('prompt');
     const [master, setMaster] = useState(engine.prompts.masterPrompt);
+    const [titleP, setTitleP] = useState(engine.prompts.titlePrompt);
+    const [thumbP, setThumbP] = useState(engine.prompts.thumbnailPrompt);
+    const [packP, setPackP] = useState(engine.prompts.packagePrompt);
     const [minutes, setMinutes] = useState(engine.targetMinutes);
-    useEffect(() => { setMaster(engine.prompts.masterPrompt); setMinutes(engine.targetMinutes); }, [engine.id, engine.updatedAt]);
-    const dirty = master !== engine.prompts.masterPrompt || minutes !== engine.targetMinutes;
+    const [instruction, setInstruction] = useState('');
+    const [upgrading, setUpgrading] = useState(false);
+    useEffect(() => { setMaster(engine.prompts.masterPrompt); setTitleP(engine.prompts.titlePrompt); setThumbP(engine.prompts.thumbnailPrompt); setPackP(engine.prompts.packagePrompt); setMinutes(engine.targetMinutes); }, [engine.id, engine.updatedAt]);
+    const dirty = master !== engine.prompts.masterPrompt || titleP !== engine.prompts.titlePrompt || thumbP !== engine.prompts.thumbnailPrompt || packP !== engine.prompts.packagePrompt || minutes !== engine.targetMinutes;
     const d = engine.decode;
-    const save = async () => { await data.saveEngine({ ...engine, targetMinutes: minutes, prompts: { ...engine.prompts, masterPrompt: master }, updatedAt: new Date().toISOString() }); showToast('Đã lưu Prompt chuẩn.', 'success'); };
+    const save = async () => {
+        await data.saveEngine({ ...engine, targetMinutes: minutes, prompts: { ...engine.prompts, masterPrompt: master, titlePrompt: titleP, thumbnailPrompt: thumbP, packagePrompt: packP }, updatedAt: new Date().toISOString() });
+        showToast('Đã lưu bộ câu lệnh của kênh.', 'success');
+    };
+    const upgrade = async () => {
+        setUpgrading(true);
+        try { setMaster(await upgradeMasterPrompt(engine, master, instruction, ai)); showToast('AI đã nâng cấp prompt. Xem lại rồi bấm "Lưu".', 'info'); }
+        catch (e: any) { showToast(friendlyAIError(ai.provider, ai.model, e), 'error'); }
+        finally { setUpgrading(false); }
+    };
 
     return (
         <div className="space-y-4">
@@ -267,19 +283,28 @@ const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: T
             {tab === 'prompt' ? (
                 <div className={`${card} space-y-3`}>
                     <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm text-gray-500">Anh có thể sửa trực tiếp. {'{{TITLE}}'} sẽ được thay bằng tiêu đề video.</span>
+                        <span className="text-sm text-gray-500">Bộ câu lệnh riêng của kênh — anh sửa trực tiếp được. {'{{TITLE}}'} sẽ được thay bằng tiêu đề video.</span>
                         <div className="flex items-center gap-2">
                             <label className="text-xs flex items-center gap-1">Thời lượng <input type="number" min={5} max={90} value={minutes} onChange={e => setMinutes(+e.target.value || engine.targetMinutes)} className="w-16 p-1 rounded bg-gray-100 dark:bg-gray-800" /> phút</label>
                             <button onClick={() => copyText(master, showToast, 'Prompt chuẩn')} className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700"><Copy size={15} /></button>
                             <button onClick={save} disabled={!dirty} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-600 text-white text-sm disabled:opacity-40"><Save size={14} /> Lưu</button>
                         </div>
                     </div>
-                    <textarea value={master} onChange={e => setMaster(e.target.value)} rows={22} className={`${inputCls} font-mono text-xs leading-relaxed`} />
-                    <div className="grid md:grid-cols-3 gap-3 text-sm">
-                        <div><h4 className="font-semibold">Khung kịch bản</h4><ul className="text-xs space-y-0.5">{engine.prompts.outlineTemplate.map((o, i) => <li key={i}><b>{o.sharePct}%</b> {o.part} — {o.purpose}</li>)}</ul></div>
-                        <div><h4 className="font-semibold">Công thức tiêu đề</h4><p className="text-xs whitespace-pre-wrap">{engine.prompts.titlePrompt}</p></div>
-                        <div><h4 className="font-semibold">Quy tắc thumbnail</h4><p className="text-xs whitespace-pre-wrap">{engine.prompts.thumbnailPrompt}</p></div>
+                    <h4 className="font-semibold text-sm">Prompt viết kịch bản</h4>
+                    <textarea value={master} onChange={e => setMaster(e.target.value)} rows={20} className={`${inputCls} font-mono text-xs leading-relaxed`} />
+                    <div className="flex flex-col md:flex-row gap-2">
+                        <input value={instruction} onChange={e => setInstruction(e.target.value)} placeholder="Muốn nâng cấp thế nào? VD: thêm nhiều đối thoại nhân vật, hook gây sốc hơn, giọng trầm ấm kiểu kể chuyện đêm khuya…" className={`${inputCls} flex-1`} />
+                        <button onClick={upgrade} disabled={upgrading} className="flex items-center justify-center gap-1 px-3 py-2 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60">
+                            {upgrading ? <Loader size={14} className="animate-spin" /> : <RefreshCw size={14} />} Nâng cấp bằng AI
+                        </button>
                     </div>
+                    <div className="grid md:grid-cols-3 gap-3 text-sm">
+                        <label className="space-y-1"><span className="font-semibold">Công thức tiêu đề</span><textarea value={titleP} onChange={e => setTitleP(e.target.value)} rows={6} className={`${inputCls} text-xs`} /></label>
+                        <label className="space-y-1"><span className="font-semibold">Quy tắc thumbnail</span><textarea value={thumbP} onChange={e => setThumbP(e.target.value)} rows={6} className={`${inputCls} text-xs`} /></label>
+                        <label className="space-y-1"><span className="font-semibold">Mô tả, tags, hashtag</span><textarea value={packP} onChange={e => setPackP(e.target.value)} rows={6} className={`${inputCls} text-xs`} /></label>
+                    </div>
+                    <div className="text-sm"><h4 className="font-semibold">Khung kịch bản</h4><ul className="text-xs space-y-0.5">{engine.prompts.outlineTemplate.map((o, i) => <li key={i}><b>{o.sharePct}%</b> {o.part} — {o.purpose}</li>)}</ul></div>
+                    <p className="text-xs text-gray-500">Dù prompt viết thế nào, app luôn tự làm sạch kịch bản cho tool đọc giọng: số đổi thành chữ, bỏ mọi ghi chú, nhãn, ký hiệu, mỗi câu một dòng.</p>
                 </div>
             ) : (
                 <div className={`${card} space-y-3`}>
@@ -340,46 +365,17 @@ const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; setEngi
     const run = async (from?: WriterStage) => {
         if (!engine) return;
         stopRef.current = false;
-        let d: ScriptDraft = from && draft ? draft : {
-            id: `draft-${Date.now()}`, engineId: engine.id, channelId: engine.myChannelId, ideaId: prefill?.ideaId,
-            title: title.trim(), brief: brief.trim(), targetMinutes: minutes, createdAt: new Date().toISOString(),
-            research: '', hook: '', chapters: [], review: [],
-        };
-        const save = (x: ScriptDraft) => { d = x; setDraft(x); };
+        const start: ScriptDraft = from && draft ? draft : newDraft(engine, title, brief, minutes, prefill?.ideaId);
         try {
-            if (!d.research) {
-                setStage('research'); setProgress('AI đang tra cứu tư liệu thật…');
-                const r = await researchTopic(d.title, d.brief, engine, ai);
-                setGrounded(r.grounded);
-                save({ ...d, research: r.text });
-            }
-            if (stopRef.current) throw new Error('STOP');
-            if (!d.chapters.length) {
-                setStage('outline'); setProgress('AI đang lập dàn ý…');
-                const o = await outlineScript(d.title, d.brief, d.research, engine, d.targetMinutes, ai);
-                save({ ...d, hook: o.hook, chapters: o.chapters });
-            }
-            setStage('write');
-            for (let i = 0; i < d.chapters.length; i++) {
-                if (d.chapters[i].text) continue;
-                if (stopRef.current) throw new Error('STOP');
-                setProgress(`Đang viết chương ${i + 1}/${d.chapters.length}: ${d.chapters[i].title}`);
-                const text = await writeChapter(d, i, engine, ai);
-                save({ ...d, chapters: d.chapters.map((c, k) => k === i ? { ...c, text } : c) });
-            }
-            if (stopRef.current) throw new Error('STOP');
-            if (!d.review.length) {
-                setStage('review'); setProgress('AI đang rà soát dữ kiện và độ cuốn…');
-                try { save({ ...d, review: await reviewScript(d, engine, ai) }); } catch (e) { console.warn('review failed', e); }
-            }
-            if (!d.pack) {
-                setStage('package'); setProgress('AI đang đóng gói tiêu đề, thumbnail, mô tả, tags…');
-                save({ ...d, pack: await packageScript(d, engine, ai) });
-            }
-            setStage('done'); setProgress('');
+            const d = await runScriptPipeline(start, engine, ai, {
+                onUpdate: setDraft,
+                onStage: (st, msg) => { setStage(st); setProgress(msg); },
+                shouldStop: () => stopRef.current,
+                onGrounded: setGrounded,
+            });
             showToast(`Xong kịch bản ${draftWords(d).toLocaleString('vi-VN')} chữ (~${Math.round(draftWords(d) / WORDS_PER_MINUTE)} phút).`, 'success');
         } catch (e: any) {
-            if (e?.message === 'STOP') showToast('Đã dừng. Bấm "Chạy tiếp" để làm tiếp.', 'info');
+            if (e instanceof StopError) showToast('Đã dừng. Bấm "Chạy tiếp" để làm tiếp.', 'info');
             else showToast(friendlyAIError(selectedProvider, selectedModel, e), 'error');
             setStage(null); setProgress('');
         }
@@ -400,26 +396,7 @@ const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; setEngi
 
     const saveProject = () => {
         if (!draft) return;
-        const pk = draft.pack;
-        const project: Project = {
-            id: `local_${Date.now()}`,
-            channelId: draft.channelId,
-            projectName: draft.title,
-            publishDateTime: new Date().toISOString(),
-            status: ProjectStatus.Idea,
-            videoTitle: pk?.bestTitle || draft.title,
-            thumbnailData: thumb,
-            description: pk ? `${pk.description}\n\n${pk.hashtags.join(' ')}`.trim() : '',
-            tags: pk?.tags || [],
-            pinnedComment: pk?.pinnedComment || '',
-            communityPost: '', facebookPost: '', youtubeLink: '',
-            script: draftScriptText(draft),
-            thumbnailPrompt: pk?.thumbnailImagePrompt || '',
-            voiceoverScript: draftScriptText(draft),
-            seoMetadata: pk ? `TIÊU ĐỀ GỢI Ý:\n${pk.titles.map(t => `- ${t.title}`).join('\n')}\n\nCHỮ THUMBNAIL: ${pk.thumbLine1} / ${pk.thumbLine2}` : '',
-            storage: 'local',
-        };
-        onOpenProject(project);
+        onOpenProject(draftToProject(draft, engine?.language || 'vi', thumb));
         if (draft.ideaId) onIdeaDone(draft.channelId, draft.ideaId);
     };
 
@@ -472,8 +449,8 @@ const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; setEngi
                             <p className="text-xs text-gray-500">{words.toLocaleString('vi-VN')} / {(draft.targetMinutes * WORDS_PER_MINUTE).toLocaleString('vi-VN')} chữ · ~{Math.round(words / WORDS_PER_MINUTE)} phút · {draft.chapters.length} chương</p>
                         </div>
                         <div className="flex flex-wrap gap-2">
-                            <button onClick={() => copyText(draftScriptText(draft), showToast, 'kịch bản')} className="flex items-center gap-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm"><Copy size={14} /> Sao chép</button>
-                            <button onClick={() => download(draftScriptText(draft), `${slug(draft.title)}.txt`)} className="flex items-center gap-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm"><Download size={14} /> .txt</button>
+                            <button onClick={() => copyText(draftScriptText(draft, engine?.language), showToast, 'kịch bản')} className="flex items-center gap-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm"><Copy size={14} /> Sao chép</button>
+                            <button onClick={() => download(draftScriptText(draft, engine?.language), `${slug(draft.title)}.txt`)} className="flex items-center gap-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm"><Download size={14} /> .txt</button>
                             <button onClick={saveProject} disabled={running} className="flex items-center gap-1 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-semibold disabled:opacity-60"><Save size={14} /> Lưu thành dự án</button>
                         </div>
                     </div>
@@ -563,7 +540,7 @@ export const EngineTab: React.FC<Props> = (props) => {
             </div>
             <div>
                 {mode === 'build' && <EngineBuilder {...props} onDone={(e) => { setEngineId(e.id); setMode('view'); }} onCancel={() => setMode(data.engines.length ? 'write' : 'build')} />}
-                {mode === 'view' && engine && <EngineView engine={engine} data={data} showToast={showToast} onWrite={() => setMode('write')} onRebuild={() => setMode('build')} />}
+                {mode === 'view' && engine && <EngineView engine={engine} data={data} showToast={showToast} onWrite={() => setMode('write')} onRebuild={() => setMode('build')} ai={{ apiKeys: props.apiKeys, provider: props.selectedProvider, model: props.selectedModel }} />}
                 {mode === 'write' && (engine
                     ? <ScriptWriterPanel {...props} engine={engine} setEngineId={setEngineId} prefill={prefill} />
                     : <div className="text-sm text-gray-500 py-10 text-center">Chưa có bộ máy nào. Bấm "Tạo bộ máy từ đối thủ".</div>)}

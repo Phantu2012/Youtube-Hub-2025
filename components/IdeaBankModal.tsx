@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Idea, IdeaStatus, ToastMessage } from '../types';
-import { X, Plus, Trash2, Send, CornerDownLeft, FileText, PenLine } from 'lucide-react';
+import { X, Plus, Trash2, Send, CornerDownLeft, FileText, PenLine, Sparkles, Loader } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import { getIdeaStatusOptions, IDEA_STATUS_COLORS } from '../constants';
 
@@ -12,16 +12,28 @@ interface IdeaBankModalProps {
     onSelectAsMain: (title: string) => void;
     onSelectAsNext: (title: string) => void;
     onWriteScript?: (idea: Idea) => void;
+    onSuggestMore?: () => Promise<number>;
     showToast: (message: string, type: ToastMessage['type']) => void;
 }
 
-export const IdeaBankModal: React.FC<IdeaBankModalProps> = ({ isOpen, onClose, ideas, onUpdateIdeas, onSelectAsMain, onSelectAsNext, onWriteScript, showToast }) => {
+export const IdeaBankModal: React.FC<IdeaBankModalProps> = ({ isOpen, onClose, ideas, onUpdateIdeas, onSelectAsMain, onSelectAsNext, onWriteScript, onSuggestMore, showToast }) => {
     const { t } = useTranslation();
     const [newIdeaInput, setNewIdeaInput] = useState('');
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const confirmTimerRef = useRef<number | null>(null);
     const statusOptions = getIdeaStatusOptions(t);
     const [localIdeas, setLocalIdeas] = useState(ideas);
+    const [suggesting, setSuggesting] = useState(false);
+    const pendingCount = localIdeas.filter(i => i.status !== IdeaStatus.Done).length;
+    const suggestMore = async () => {
+        if (!onSuggestMore) return;
+        setSuggesting(true);
+        try {
+            const n = await onSuggestMore();
+            showToast(n ? `Đã thêm ${n} ý tưởng mới vào kho.` : 'AI không tìm được ý tưởng mới không trùng, thử lại sau.', n ? 'success' : 'info');
+        } catch (e: any) { showToast(e?.message || String(e), 'error'); }
+        finally { setSuggesting(false); }
+    };
     const [editingContentId, setEditingContentId] = useState<string | null>(null);
     const debounceTimeout = useRef<number | null>(null);
 
@@ -147,6 +159,14 @@ export const IdeaBankModal: React.FC<IdeaBankModalProps> = ({ isOpen, onClose, i
                     </div>
                 </div>
 
+                {onSuggestMore && (
+                    <div className={`px-6 py-3 flex-shrink-0 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2 ${pendingCount === 0 ? 'bg-yellow-500/10' : ''}`}>
+                        <span className="text-sm">{pendingCount === 0 ? 'Kho đã dùng hết ý tưởng.' : `Còn ${pendingCount} ý tưởng chưa làm.`} AI gợi ý thêm 20 ý tưởng (10 từ đối thủ, 10 sáng tạo), tự loại trùng.</span>
+                        <button onClick={suggestMore} disabled={suggesting} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold disabled:opacity-60">
+                            {suggesting ? <Loader size={15} className="animate-spin" /> : <Sparkles size={15} />} {suggesting ? 'Đang nghĩ ý tưởng…' : 'Gợi ý thêm ý tưởng'}
+                        </button>
+                    </div>
+                )}
                 <div className="p-6 flex-shrink-0 border-b border-gray-200 dark:border-gray-700">
                     <label className="font-semibold text-sm mb-2 block">{t('ideaBankModal.addNewIdea')}</label>
                     <div className="flex gap-2">

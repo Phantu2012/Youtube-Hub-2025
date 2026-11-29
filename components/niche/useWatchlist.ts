@@ -5,6 +5,7 @@ import { WatchedChannel, mergeWatch, needsRefresh, refreshWatchlist, unseenAlert
 import { HISTORY_MAX, NicheChannel, NicheSearchRecord, NicheSearchResults } from '../../services/nicheService';
 import { ChannelKit } from '../../services/channelKitService';
 import { ScriptEngine } from '../../services/competitorEngine';
+import { ChannelLaunch } from '../../services/launchService';
 import { StyleFormula } from '../../services/styleFormulaService';
 
 /** Competitor watchlist + saved formulas for the signed-in user (auto refresh every 12 h). */
@@ -18,6 +19,10 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
     const [kits, setKits] = useState<ChannelKit[]>([]);
     const engineStore = useMemo(() => uid ? createUserStore<ScriptEngine>(db, uid, 'script_engines') : null, [uid]);
     const [engines, setEngines] = useState<ScriptEngine[]>([]);
+    const launchStore = useMemo(() => uid ? createUserStore<ChannelLaunch>(db, uid, 'channel_launches') : null, [uid]);
+    const [launches, setLaunches] = useState<ChannelLaunch[]>([]);
+    const [activeLaunchId, setActiveLaunchIdState] = useState<string>(() => { try { return localStorage.getItem('ytbhub-active-launch') || ''; } catch { return ''; } });
+    const setActiveLaunchId = useCallback((id: string) => { setActiveLaunchIdState(id); try { localStorage.setItem('ytbhub-active-launch', id); } catch { /* ignore */ } }, []);
     const [watchlist, setWatchlist] = useState<WatchedChannel[]>([]);
     const [formulas, setFormulas] = useState<StyleFormula[]>([]);
     const [mode, setMode] = useState<StoreMode>('cloud');
@@ -27,21 +32,22 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
     const autoDone = useRef(false);
 
     useEffect(() => {
-        if (!watchStore || !formulaStore || !historyStore || !kitStore || !engineStore) return;
+        if (!watchStore || !formulaStore || !historyStore || !kitStore || !engineStore || !launchStore) return;
         let cancelled = false;
         (async () => {
-            const [w, f, h, k, e] = await Promise.all([watchStore.load(), formulaStore.load(), historyStore.load(), kitStore.load(), engineStore.load()]);
+            const [w, f, h, k, e, l] = await Promise.all([watchStore.load(), formulaStore.load(), historyStore.load(), kitStore.load(), engineStore.load(), launchStore.load()]);
             if (cancelled) return;
             setWatchlist(w.items);
             setFormulas(f.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
             setHistory(h.items.sort((a, b) => b.at.localeCompare(a.at)));
             setKits(k.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
             setEngines(e.items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
-            setMode([w, f, h, k, e].some(x => x.mode === 'local') ? 'local' : 'cloud');
+            setLaunches(l.items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+            setMode([w, f, h, k, e, l].some(x => x.mode === 'local') ? 'local' : 'cloud');
             setLoaded(true);
         })();
         return () => { cancelled = true; };
-    }, [watchStore, formulaStore, historyStore, kitStore, engineStore]);
+    }, [watchStore, formulaStore, historyStore, kitStore, engineStore, launchStore]);
 
     const persist = useCallback(async (items: WatchedChannel[]) => {
         if (!watchStore) return;
@@ -149,7 +155,23 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
         await engineStore?.remove(id);
     }, [engineStore]);
 
+    const saveLaunch = useCallback(async (l: ChannelLaunch) => {
+        const x = { ...l, updatedAt: new Date().toISOString() };
+        setLaunches(prev => [x, ...prev.filter(p => p.id !== x.id)]);
+        const m = await launchStore?.save(x);
+        if (m === 'local') setMode('local');
+        return x;
+    }, [launchStore]);
+
+    const removeLaunch = useCallback(async (id: string) => {
+        setLaunches(prev => prev.filter(p => p.id !== id));
+        await launchStore?.remove(id);
+    }, [launchStore]);
+
+    const activeLaunch = launches.find(l => l.id === activeLaunchId) || null;
+
     return {
+        launches, activeLaunch, setActiveLaunchId, saveLaunch, removeLaunch,
         engines, saveEngine, removeEngine,
         history, addHistory, removeHistory, loadHistoryResults, kits, saveKit, removeKit,
         watchlist, formulas, mode, loaded, refreshing, progress,

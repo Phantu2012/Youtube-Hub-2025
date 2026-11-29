@@ -1,7 +1,8 @@
-import { AIProvider, ApiKeys } from '../types';
+import { AIProvider, ApiKeys, Project, ProjectStatus } from '../types';
 import { callAI, parseJsonLoose } from './aiClient';
 import { ScriptEngine, WORDS_PER_MINUTE, countWords } from './competitorEngine';
 import { fitDescription, fitTags, normalizeHashtag } from './channelKitService';
+import { cleanForTTS } from './ttsClean';
 
 // "Gõ tiêu đề → kịch bản": research, outline, chapter-by-chapter writing, review, packaging.
 
@@ -49,8 +50,9 @@ const str = (x: any) => String(x ?? '').trim();
 export const SYSTEM_WRITING_RULES = (lang: 'vi' | 'en') => `[QUY TẮC HỆ THỐNG — LUÔN ÁP DỤNG]
 1. Nội dung NGUYÊN BẢN của kênh: không chép, không diễn đạt sát câu chữ của bất kỳ kênh nào khác.
 2. Dữ kiện phải đúng sự thật; chỗ nào chưa chắc chắn thì nói rõ là giả thuyết/tranh cãi, không bịa số liệu, tên, ngày.
-3. Định dạng cho giọng đọc AI (TTS): mỗi câu một dòng; không gạch đầu dòng, không markdown, không tiêu đề kỹ thuật, không chú thích trong ngoặc vuông; ${lang === 'vi' ? 'số và năm viết thành chữ tiếng Việt (ví dụ: năm một nghìn chín trăm năm mươi tư)' : 'write numbers as words'}.
-4. Chỉ xuất lời thoại người dẫn, không hỏi lại, không giải thích việc mình đang làm.`;
+3. Văn bản sẽ đưa THẲNG vào công cụ đọc giọng (TTS), nên phải SẠCH 100%: mỗi câu một dòng; không tiêu đề chương, không nhãn (Hook:, Người dẫn:, Chương 1:...), không gạch đầu dòng, không markdown, không emoji; không ghi chú, không chỉ dẫn hình ảnh/âm thanh/nhạc nền, không chú thích trong ngoặc.
+4. ${lang === 'vi' ? 'Mọi con số, năm, ngày tháng, phần trăm, số La Mã đều viết thành chữ tiếng Việt (ví dụ: năm một nghìn chín trăm năm mươi tư, hai mươi phần trăm, thế kỷ mười lăm); viết đầy đủ, không viết tắt (Thành phố Hồ Chí Minh, không viết TP.HCM).' : 'Write every number, year, date and percentage as words; no abbreviations.'}
+5. Chỉ xuất lời thoại người dẫn, không hỏi lại, không giải thích việc mình đang làm.`;
 
 const fill = (tpl: string, title: string) => (tpl || '').replace(/\{\{\s*TITLE\s*\}\}/g, title);
 
@@ -122,7 +124,7 @@ Chỉ xuất lời thoại của chương này.`;
         const more = await callAI(ai.provider, ai.model, keyOf(ai), `${base}\n\nPHẦN ĐÃ VIẾT (quá ngắn, cần viết TIẾP thêm khoảng ${ch.targetWords - countWords(text)} chữ, nối liền mạch, không lặp):\n${text.slice(-3000)}`, [], { json: false, maxTokens: 12000 });
         text = `${text}\n${more.trim()}`;
     }
-    return cleanScript(text);
+    return cleanForTTS(cleanScript(text), engine.language);
 };
 
 /** Removes markdown/headers the model may still add. */
@@ -187,5 +189,82 @@ Chỉ trả về JSON: {"titles":[{"title":"","why":""}],"bestTitle":"","thumbLi
     };
 };
 
-export const draftScriptText = (d: ScriptDraft) => d.chapters.map(c => c.text).filter(Boolean).join('\n\n');
+/** Final script for the TTS tool: clean text only, one sentence per line, numbers as words. */
+export const draftScriptText = (d: ScriptDraft, lang: 'vi' | 'en' = 'vi') => cleanForTTS(d.chapters.map(c => c.text).filter(Boolean).join('\n'), lang);
+
+export const newDraft = (engine: ScriptEngine, title: string, brief: string, minutes: number, ideaId?: string): ScriptDraft => ({
+    id: `draft-${Date.now()}`, engineId: engine.id, channelId: engine.myChannelId, ideaId,
+    title: title.trim(), brief: brief.trim(), targetMinutes: minutes, createdAt: new Date().toISOString(),
+    research: '', hook: '', chapters: [], review: [],
+});
+
+export interface PipelineHooks {
+    onUpdate: (d: ScriptDraft) => void;
+    onStage: (stage: WriterStage, message: string) => void;
+    shouldStop: () => boolean;
+    onGrounded?: (grounded: boolean) => void;
+}
+
+export class StopError extends Error { constructor() { super('STOP'); } }
+
+/** Runs (or resumes) the whole title → script pipeline. Each finished part is reported through onUpdate. */
+export const runScriptPipeline = async (start: ScriptDraft, engine: ScriptEngine, ai: AI, h: PipelineHooks): Promise<ScriptDraft> => {
+    let d = start;
+    const save = (x: ScriptDraft) => { d = x; h.onUpdate(x); };
+    const check = () => { if (h.shouldStop()) throw new StopError(); };
+    if (!d.research) {
+        h.onStage('research', 'AI đang tra cứu tư liệu thật…');
+        const r = await researchTopic(d.title, d.brief, engine, ai);
+        h.onGrounded?.(r.grounded);
+        save({ ...d, research: r.text });
+    }
+    check();
+    if (!d.chapters.length) {
+        h.onStage('outline', 'AI đang lập dàn ý…');
+        const o = await outlineScript(d.title, d.brief, d.research, engine, d.targetMinutes, ai);
+        save({ ...d, hook: o.hook, chapters: o.chapters });
+    }
+    for (let i = 0; i < d.chapters.length; i++) {
+        if (d.chapters[i].text) continue;
+        check();
+        h.onStage('write', `Đang viết chương ${i + 1}/${d.chapters.length}: ${d.chapters[i].title}`);
+        const text = await writeChapter(d, i, engine, ai);
+        save({ ...d, chapters: d.chapters.map((c, k) => k === i ? { ...c, text } : c) });
+    }
+    check();
+    if (!d.review.length) {
+        h.onStage('review', 'AI đang rà soát dữ kiện và độ cuốn…');
+        try { save({ ...d, review: await reviewScript(d, engine, ai) }); } catch (e) { console.warn('review failed', e); }
+    }
+    if (!d.pack) {
+        h.onStage('package', 'AI đang đóng gói tiêu đề, thumbnail, mô tả, tags…');
+        save({ ...d, pack: await packageScript(d, engine, ai) });
+    }
+    h.onStage('done', '');
+    return d;
+};
 export const draftWords = (d: ScriptDraft) => d.chapters.reduce((s, c) => s + countWords(c.text), 0);
+
+/** Builds a Project from a finished draft (script cleaned for TTS). */
+export const draftToProject = (draft: ScriptDraft, lang: 'vi' | 'en', thumbnailData = ''): Project => {
+    const pk = draft.pack;
+    const script = draftScriptText(draft, lang);
+    return {
+        id: `local_${Date.now()}`,
+        channelId: draft.channelId,
+        projectName: draft.title,
+        publishDateTime: new Date().toISOString(),
+        status: ProjectStatus.Idea,
+        videoTitle: pk?.bestTitle || draft.title,
+        thumbnailData,
+        description: pk ? `${pk.description}\n\n${pk.hashtags.join(' ')}`.trim() : '',
+        tags: pk?.tags || [],
+        pinnedComment: pk?.pinnedComment || '',
+        communityPost: '', facebookPost: '', youtubeLink: '',
+        script,
+        thumbnailPrompt: pk ? `${pk.thumbnailImagePrompt}\n\nCHỮ TRÊN THUMBNAIL: ${pk.thumbLine1} / ${pk.thumbLine2}` : '',
+        voiceoverScript: script,
+        seoMetadata: pk ? `TIÊU ĐỀ GỢI Ý:\n${pk.titles.map(t => `- ${t.title}`).join('\n')}\n\nCHỮ THUMBNAIL: ${pk.thumbLine1} / ${pk.thumbLine2}${draft.review.length ? `\n\nGHI CHÚ RÀ SOÁT:\n${draft.review.map(r => `- ${r}`).join('\n')}` : ''}` : '',
+        storage: 'local',
+    };
+};

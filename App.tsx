@@ -7,6 +7,8 @@ import { useNicheData } from './components/niche/useWatchlist';
 import { fetchFullVideoDetailsForDream100 } from './services/youtubeService';
 import { ChannelKit, kitToDna } from './services/channelKitService';
 import { ScriptRequest } from './components/niche/EngineTab';
+import { competitorTopTitles, generateIdeas } from './services/ideaGenerator';
+import { ideaContent } from './components/niche/IdeasTab';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
 import { PendingApprovalScreen } from './components/PendingApprovalScreen';
@@ -723,6 +725,31 @@ const App: React.FC = () => {
         setActiveView('niche');
     };
 
+    /** Saves a project straight to Firestore (used by the automatic script queue). */
+    const handleSaveProjectDirect = async (project: Project): Promise<string | null> => {
+        if (!user) return null;
+        if (!canCreateProject(getPermissionsForChannel(project.channelId))) throw new Error('Bạn không có quyền tạo dự án trong kênh này.');
+        const channel = channels.find(c => c.id === project.channelId);
+        const ownerId = channel ? channel.ownerId : user.uid;
+        const ref = db.collection('users').doc(ownerId).collection('projects').doc();
+        await ref.set(cleanUndefined({ ...project, id: ref.id, storage: 'cloud', updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
+        return ref.id;
+    };
+
+    /** "Gợi ý thêm ý tưởng" in the Ideas bank: 10 from the competitor + 10 new, appended to the channel. */
+    const handleSuggestMoreIdeas = async (channelId: string): Promise<number> => {
+        const channel = channels.find(c => c.id === channelId);
+        if (!channel) return 0;
+        const engine = nicheData.engines.filter(e => e.myChannelId === channelId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] || null;
+        const comp = engine && apiKeys.youtube ? await competitorTopTitles(engine.competitorChannelId, apiKeys.youtube) : [];
+        const ref = db.collection('users').doc(channel.ownerId).collection('channels').doc(channelId);
+        const current: Idea[] = ((await ref.get()).data()?.ideas as Idea[]) || [];
+        const existing = [...current.map(i => i.title), ...(channel.recentVideos || []).map(v => v.title)];
+        const ideas = await generateIdeas({ channelName: channel.name, dna: channel.dna, engine, competitorTitles: comp, existingTitles: existing, fromCompetitor: 10, fresh: 10, language: engine?.language || 'vi' }, { apiKeys, provider: selectedProvider, model: selectedModel });
+        await handleNicheAddIdeas(channel, ideas.map(g => ({ title: g.title, content: ideaContent(g) })));
+        return ideas.length;
+    };
+
     const handleIdeaDone = async (channelId: string, ideaId: string) => {
         const channel = channels.find(c => c.id === channelId);
         if (!channel || !getPermissionsForChannel(channelId).includes('manage_channel_settings')) return;
@@ -918,6 +945,7 @@ const App: React.FC = () => {
                             onScriptRequestHandled={() => setScriptRequest(null)}
                             onOpenProject={(p) => { setEditingProject(p); setIsProjectModalOpen(true); }}
                             onIdeaDone={handleIdeaDone}
+                            onSaveProjectDirect={handleSaveProjectDirect}
                         />
                     )}
 
@@ -938,6 +966,7 @@ const App: React.FC = () => {
                             onUpdateAutomationSteps={handleUpdateAutomationSteps}
                             globalAutomationSteps={globalAutomationSteps}
                             onWriteScript={handleWriteScriptFromIdea}
+                            onSuggestMoreIdeas={handleSuggestMoreIdeas}
                         />
                     )}
                     

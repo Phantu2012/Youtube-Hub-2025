@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Radar, FlaskConical, Bell, X, ArrowLeft, Rocket, History, Trash2, FolderOpen, Cpu } from 'lucide-react';
+import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Radar, FlaskConical, Bell, X, ArrowLeft, Rocket, History, Trash2, FolderOpen, Cpu, Lightbulb, Bot } from 'lucide-react';
 import { AIModel, AIProvider, ApiKeys, Channel, User } from '../../types';
 import {
     DEFAULT_FILTERS, NicheChannel, analyseChannels, NicheFilters, NicheQuery, applyFilters, estimateQuota, guessFaceless,
@@ -8,6 +8,10 @@ import {
 import { ChannelKit, checkHandles, generateChannelKit } from '../../services/channelKitService';
 import { KitOptionsModal, KitTab } from './KitTab';
 import { EngineTab, ScriptRequest } from './EngineTab';
+import { IdeasTab } from './IdeasTab';
+import { AutoRunTab } from './AutoRunTab';
+import { LaunchBar } from './LaunchBar';
+import { newLaunch } from '../../services/launchService';
 import { Project } from '../../types';
 import { analyseFormula } from '../../services/styleFormulaService';
 import { friendlyAIError } from '../../services/channelExpertReview';
@@ -33,7 +37,8 @@ interface Props {
     scriptRequest: ScriptRequest | null;
     onScriptRequestHandled: () => void;
     onOpenProject: (p: Project) => void;
-    onIdeaDone: (channelId: string, ideaId: string) => void;
+    onIdeaDone: (channelId: string, ideaId: string) => Promise<void> | void;
+    onSaveProjectDirect: (p: Project) => Promise<string | null>;
 }
 
 const DEFAULT_QUERY: NicheQuery = {
@@ -45,7 +50,7 @@ const QUERY_KEY = 'ytbhub-niche-query';
 const FILTER_KEY = 'ytbhub-niche-filters';
 const load = <T,>(k: string, d: T): T => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return d; } };
 
-type Tab = 'find' | 'watch' | 'engine' | 'formula' | 'kit';
+type Tab = 'find' | 'watch' | 'kit' | 'engine' | 'ideas' | 'auto' | 'formula';
 
 const inputCls = 'w-full p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm';
 
@@ -143,6 +148,23 @@ export const NicheHunter: React.FC<Props> = (props) => {
         } finally { setFaceBusy(false); setProgress(''); }
     };
 
+    const launch = data.activeLaunch;
+    const isCompetitor = (id: string) => !!launch?.competitorIds.includes(id);
+    const toggleCompetitor = async (c: NicheChannel) => {
+        let l = launch;
+        if (!l) { l = await data.saveLaunch({ ...newLaunch(), keywords: query.keywords }); data.setActiveLaunchId(l.id); }
+        if (l.competitorIds.includes(c.id)) {
+            await data.saveLaunch({ ...l, competitorIds: l.competitorIds.filter(x => x !== c.id) });
+            showToast(`Đã bỏ "${c.title}" khỏi danh sách đối thủ.`, 'info');
+            return;
+        }
+        if (l.competitorIds.length >= 3) { showToast('Mỗi dự án chọn tối đa 3 đối thủ.', 'info'); return; }
+        await data.saveLaunch({ ...l, keywords: l.keywords || query.keywords, competitorIds: [...l.competitorIds, c.id], competitorTitles: { ...l.competitorTitles, [c.id]: c.title } });
+        if (!watchedIds.has(c.id)) await data.add(c);
+        showToast(`Đã chọn "${c.title}" làm đối thủ và đưa vào danh sách theo dõi.`, 'success');
+    };
+    const removeCompetitor = async (id: string) => { if (launch) await data.saveLaunch({ ...launch, competitorIds: launch.competitorIds.filter(x => x !== id) }); };
+
     const toggleWatch = async (c: NicheChannel) => {
         if (watchedIds.has(c.id)) { await data.remove(c.id); showToast(`Đã bỏ theo dõi "${c.title}".`, 'info'); }
         else { await data.add(c); showToast(`Đã thêm "${c.title}" vào danh sách theo dõi.`, 'success'); }
@@ -203,17 +225,21 @@ export const NicheHunter: React.FC<Props> = (props) => {
     const tabs: { id: Tab; label: string; icon: React.ReactNode; badge?: number }[] = [
         { id: 'find', label: 'Tìm ngách', icon: <Radar size={16} /> },
         { id: 'watch', label: `Theo dõi đối thủ (${data.watchlist.length})`, icon: <Bell size={16} />, badge: data.unseen },
+        { id: 'kit', label: `Lập kênh mới (${data.kits.length})`, icon: <Rocket size={16} /> },
         { id: 'engine', label: `Bộ máy kịch bản (${data.engines.length})`, icon: <Cpu size={16} /> },
-        { id: 'formula', label: `Công thức & ý tưởng (${data.formulas.length})`, icon: <FlaskConical size={16} /> },
-        { id: 'kit', label: `Bộ khởi tạo kênh (${data.kits.length})`, icon: <Rocket size={16} /> },
+        { id: 'ideas', label: 'Ý tưởng', icon: <Lightbulb size={16} /> },
+        { id: 'auto', label: 'Chạy tự động', icon: <Bot size={16} /> },
+        ...(data.formulas.length ? [{ id: 'formula' as Tab, label: `Công thức cũ (${data.formulas.length})`, icon: <FlaskConical size={16} /> }] : []),
     ];
 
     return (
         <div className="max-w-7xl mx-auto space-y-5">
             <div>
                 <h2 className="text-2xl font-bold">Săn ngách</h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400">Tìm kênh mới nổi trong ngách, học công thức thành công rồi tạo ý tưởng gốc cho kênh của bạn. Không sao chép nội dung của người khác.</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400">Tìm ngách, giải mã đối thủ, mở kênh mới và cho hệ thống tự viết kịch bản. Câu chữ luôn nguyên bản của kênh mình.</p>
             </div>
+
+            <LaunchBar data={data} channels={channels} activeTab={tab} onGo={(t) => setTab(t as Tab)} onRemoveCompetitor={removeCompetitor} />
 
             <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
                 {tabs.map(t => (
@@ -372,7 +398,8 @@ export const NicheHunter: React.FC<Props> = (props) => {
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                         {visible.map(c => (
                             <NicheChannelCard key={c.id} c={c} watched={watchedIds.has(c.id)} busy={busy[c.id]}
-                                onWatch={() => toggleWatch(c)} onSimilar={() => findSimilar(c)} onFormula={() => openEngineBuilder(c.id)} onDream100={() => setDreamFor(c)} onKit={() => openKit(c)} />
+                                onWatch={() => toggleWatch(c)} onSimilar={() => findSimilar(c)} onFormula={() => openEngineBuilder(c.id)} onDream100={() => setDreamFor(c)} onKit={() => openKit(c)}
+                                competitor={isCompetitor(c.id)} onCompetitor={() => toggleCompetitor(c)} />
                         ))}
                     </div>
                     {results.length > 0 && visible.length === 0 && !loading && (
@@ -399,7 +426,8 @@ export const NicheHunter: React.FC<Props> = (props) => {
                 <EngineTab data={data} channels={channels} canManageChannel={canManageChannel} results={results}
                     apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel} showToast={showToast}
                     request={props.scriptRequest} onRequestHandled={props.onScriptRequestHandled}
-                    onOpenProject={props.onOpenProject} onIdeaDone={props.onIdeaDone} initialCompetitorId={engineCompetitor} />
+                    onOpenProject={props.onOpenProject} onIdeaDone={props.onIdeaDone} initialCompetitorId={engineCompetitor}
+                    initialMyChannelId={launch?.channelId} defaultCompetitorId={launch?.competitorIds[0]} />
             )}
 
             {tab === 'formula' && (
@@ -407,8 +435,40 @@ export const NicheHunter: React.FC<Props> = (props) => {
             )}
 
             {tab === 'kit' && (
-                <KitTab data={data} apiKeys={apiKeys} selectedProvider={selectedProvider} showToast={showToast}
-                    openId={openKitId} setOpenId={setOpenKitId} onCreateInHub={props.onCreateChannelFromKit} />
+                <div className="space-y-4">
+                    {launch && launch.competitorIds.length > 0 && !launch.channelId && (
+                        <div className="p-4 rounded-xl bg-primary/5 border border-primary/30 flex flex-wrap items-center justify-between gap-2 text-sm">
+                            <span>Lập kênh mới từ ngách của đối thủ đã chọn:</span>
+                            <div className="flex flex-wrap gap-2">
+                                {launch.competitorIds.map(id => (
+                                    <button key={id} onClick={() => openKit(id)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white font-semibold"><Rocket size={14} /> {launch.competitorTitles[id] || id}</button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    <KitTab data={data} apiKeys={apiKeys} selectedProvider={selectedProvider} showToast={showToast}
+                        openId={openKitId} setOpenId={setOpenKitId}
+                        onCreateInHub={async (kit, idx) => {
+                            const id = await props.onCreateChannelFromKit(kit, idx);
+                            if (id && launch && !launch.channelId) {
+                                await data.saveLaunch({ ...launch, channelId: id, kitId: kit.id, name: kit.names[idx]?.name || launch.name });
+                                showToast('Đã gắn kênh mới vào dự án. Bước tiếp: tạo Bộ máy kịch bản.', 'info');
+                            }
+                            return id;
+                        }} />
+                </div>
+            )}
+
+            {tab === 'ideas' && (
+                <IdeasTab data={data} channels={channels} canManageChannel={canManageChannel} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel}
+                    showToast={showToast} onAddIdeas={props.onAddIdeas} defaultChannelId={launch?.channelId}
+                    onSaved={(n, chId) => { if (launch && launch.channelId === chId) data.saveLaunch({ ...launch, ideasAdded: (launch.ideasAdded || 0) + n }); }} />
+            )}
+
+            {tab === 'auto' && (
+                <AutoRunTab data={data} channels={channels} canManageChannel={canManageChannel} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel}
+                    showToast={showToast} onSaveProjectDirect={props.onSaveProjectDirect} onIdeaDone={props.onIdeaDone} defaultChannelId={launch?.channelId}
+                    onScriptSaved={(chId) => { const l = data.activeLaunch; if (l && l.channelId === chId) data.saveLaunch({ ...l, scriptsDone: (l.scriptsDone || 0) + 1 }); }} />
             )}
 
             {kitFor && (

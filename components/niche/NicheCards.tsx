@@ -24,9 +24,11 @@ interface CardProps {
     onFormula: () => void;
     onDream100: () => void;
     onKit: () => void;
+    competitor?: boolean;
+    onCompetitor?: () => void;
 }
 
-export const NicheChannelCard: React.FC<CardProps> = ({ c, watched, busy, onWatch, onSimilar, onFormula, onDream100, onKit }) => {
+export const NicheChannelCard: React.FC<CardProps> = ({ c, watched, busy, onWatch, onSimilar, onFormula, onDream100, onKit, competitor, onCompetitor }) => {
     const top = [...c.recentVideos].sort((a, b) => b.views - a.views).slice(0, 3);
     const m = monetLabel[c.monetization];
     const url = c.handle ? `https://www.youtube.com/${c.handle}` : `https://www.youtube.com/channel/${c.id}`;
@@ -45,6 +47,12 @@ export const NicheChannelCard: React.FC<CardProps> = ({ c, watched, busy, onWatc
                         {c.faceless === 'no' && <span className="text-[11px] px-2 py-0.5 rounded-full bg-gray-500/15">Có người dẫn</span>}
                     </div>
                 </div>
+                {onCompetitor && (
+                    <button onClick={onCompetitor} title="Chọn làm đối thủ cho dự án mở kênh"
+                        className={`shrink-0 px-2 py-1 rounded-lg text-[11px] font-semibold border ${competitor ? 'bg-orange-500 text-white border-orange-500' : 'border-orange-400 text-orange-600 hover:bg-orange-500/10'}`}>
+                        {competitor ? '✓ Đối thủ' : '+ Đối thủ'}
+                    </button>
+                )}
                 <div className={`shrink-0 w-12 h-12 rounded-lg flex flex-col items-center justify-center ${scoreCls(c.opportunityScore)}`} title="Điểm cơ hội: kênh trẻ + view cao + ít video">
                     <span className="text-lg font-bold leading-none">{c.opportunityScore}</span>
                     <span className="text-[9px] uppercase">điểm</span>
