@@ -65,7 +65,12 @@ export const NicheHunter: React.FC<Props> = (props) => {
 
     const [tab, setTab] = useState<Tab>('find');
     const [query, setQuery] = useState<NicheQuery>(() => load(QUERY_KEY, DEFAULT_QUERY));
-    const [filters, setFilters] = useState<NicheFilters>(() => load(FILTER_KEY, DEFAULT_FILTERS));
+    const [filters, setFilters] = useState<NicheFilters>(() => {
+        const f: any = load(FILTER_KEY, DEFAULT_FILTERS);
+        // migrate: the old "median views" threshold hid young channels with one viral video
+        try { const raw = JSON.parse(localStorage.getItem(FILTER_KEY) || '{}'); if (raw.minBestViews === undefined) { f.minBestViews = raw.minMedianViews || DEFAULT_FILTERS.minBestViews; f.minMedianViews = 0; } } catch { /* ignore */ }
+        return f;
+    });
     const [showFilters, setShowFilters] = useState(true);
     const [results, setResults] = useState<NicheChannel[]>([]);
     const [similarOf, setSimilarOf] = useState<NicheChannel | null>(null);
@@ -108,6 +113,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
                 setTranslation(t.translated ? { from, to: t.keywords, lang } : null);
             } catch (e: any) { showToast(e?.message || String(e), 'error'); setTranslation(null); }
         } else { q = { ...q, searchKeywords: undefined }; setTranslation(null); }
+        q = { ...q, prefilter: { maxChannelAgeDays: filters.maxChannelAgeDays, minSubs: filters.minSubs, maxSubs: filters.maxSubs, maxVideos: filters.maxVideos, minBestViews: filters.minBestViews, format: filters.format } };
         const cached = !force && readCache(q);
         if (cached) { setResults(cached); showToast('Dùng kết quả đã tìm trong 24 giờ qua (không tốn quota).', 'info'); return cached; }
         setLoading(true);
@@ -324,7 +330,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
                             <span className={estimateQuota(query) > 2000 ? 'text-yellow-700 dark:text-yellow-300' : ''}>
-                                {splitKeywords(query.keywords).length} từ khóa · ước tính tốn khoảng {estimateQuota(query).toLocaleString('vi-VN')} / 10.000 quota YouTube mỗi ngày (mỗi từ khóa khoảng 100). Kết quả được giữ 24 giờ.
+                                {splitKeywords(query.keywords).length} từ khóa · ước tính tốn khoảng {estimateQuota(query).toLocaleString('vi-VN')} / 10.000 quota YouTube mỗi ngày (mỗi từ khóa khoảng 200–300). Kết quả được giữ 24 giờ.
                             </span>
                             {targetLanguage(query.relevanceLanguage, query.regionCode) && targetLanguage(query.relevanceLanguage, query.regionCode) !== 'vi' && (
                                 <label className="flex items-center gap-1">
@@ -366,11 +372,13 @@ export const NicheHunter: React.FC<Props> = (props) => {
                     <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm">
                         <button onClick={() => setShowFilters(s => !s)} className="flex items-center gap-2 font-semibold text-sm"><SlidersHorizontal size={16} /> Bộ lọc kênh {showFilters ? '▲' : '▼'}</button>
                         {showFilters && (
-                            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-2 mt-3 text-sm">
+                            <div className="grid grid-cols-2 md:grid-cols-5 lg:grid-cols-9 gap-2 mt-3 text-sm">
                                 <label className="space-y-1"><span className="text-xs text-gray-500">Tuổi kênh tối đa</span>
                                     <select value={filters.maxChannelAgeDays} onChange={e => setF({ maxChannelAgeDays: +e.target.value })} className={inputCls}>
                                         <option value={30}>30 ngày</option><option value={90}>3 tháng</option><option value={180}>6 tháng</option><option value={365}>1 năm</option><option value={0}>Không giới hạn</option>
                                     </select></label>
+                                <label className="space-y-1"><span className="text-xs text-gray-500">Có video đạt ≥ (view)</span>
+                                    <input type="number" min={0} step={1000} value={filters.minBestViews} onChange={e => setF({ minBestViews: +e.target.value })} className={inputCls} /></label>
                                 <label className="space-y-1"><span className="text-xs text-gray-500">View trung bình ≥</span>
                                     <input type="number" min={0} step={1000} value={filters.minMedianViews} onChange={e => setF({ minMedianViews: +e.target.value })} className={inputCls} /></label>
                                 <label className="space-y-1"><span className="text-xs text-gray-500">Sub tối thiểu</span>
@@ -389,7 +397,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
                                     <select value={filters.monetization} onChange={e => setF({ monetization: e.target.value as any })} className={inputCls}>
                                         <option value="any">Tất cả</option><option value="possible+">Gần đủ trở lên</option><option value="likely">Có thể đã bật</option>
                                     </select></label>
-                                <label className="flex items-center gap-2 col-span-2 md:col-span-4 lg:col-span-8 text-sm">
+                                <label className="flex items-center gap-2 col-span-2 md:col-span-5 lg:col-span-9 text-sm">
                                     <input type="checkbox" checked={filters.facelessOnly} onChange={e => setF({ facelessOnly: e.target.checked })} />
                                     Chỉ kênh ẩn mặt {results.length > 0 && !isClassified(results) ? <span className="text-yellow-700 dark:text-yellow-300">(chưa áp dụng — bấm "AI phân loại ẩn mặt" ở dưới trước)</span> : '(cần bấm "AI phân loại ẩn mặt" bên dưới)'}
                                     <button onClick={() => setFilters(() => { localStorage.setItem(FILTER_KEY, JSON.stringify(DEFAULT_FILTERS)); return DEFAULT_FILTERS; })} className="ml-auto text-xs underline text-gray-500">Đặt lại bộ lọc</button>

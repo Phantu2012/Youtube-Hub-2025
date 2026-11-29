@@ -75,6 +75,12 @@ export const NicheChannelCard: React.FC<CardProps> = ({ c, watched, busy, onWatc
             <div className="px-4 pt-2 text-xs text-gray-500 dark:text-gray-400">
                 {c.viewsPerSub.toFixed(1)} view/sub · {c.uploadsPerWeek.toFixed(1)} video/tuần · Shorts {Math.round(c.shortsShare * 100)}% · cao nhất {formatCompact(c.bestViews, 'vi')}
             </div>
+            {c.topMatchedVideoId && (
+                <a href={`https://www.youtube.com/watch?v=${c.topMatchedVideoId}`} target="_blank" rel="noreferrer" className="mx-4 mt-2 block text-xs p-2 rounded-lg bg-orange-500/10 hover:bg-orange-500/20">
+                    <span className="font-semibold text-orange-700 dark:text-orange-300">🔥 Video nổi bật: {formatCompact(c.topMatchedViews || 0, 'vi')} view{c.subs > 0 ? ` (gấp ${Math.round((c.topMatchedViews || 0) / Math.max(1, c.subs))} lần số sub)` : ''}</span>
+                    <span className="block truncate text-gray-600 dark:text-gray-300">{c.topMatchedTitle}</span>
+                </a>
+            )}
             {c.nicheTags.length > 0 && (
                 <div className="px-4 pt-2 flex flex-wrap gap-1">
                     {c.nicheTags.map(t => <span key={t} className="text-[11px] px-2 py-0.5 rounded bg-primary/10 text-primary">{t}</span>)}

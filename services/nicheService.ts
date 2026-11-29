@@ -1,6 +1,7 @@
 import { AIProvider, ApiKeys } from '../types';
 import { apiGet, bestThumb, parseDuration } from './channelAnalyticsService';
 import { ThumbImage, blobToBase64, callAI, parseJsonLoose } from './aiClient';
+import { targetLanguage } from './keywordTranslate';
 
 // "Săn ngách" – find fast-growing channels in a niche with the official YouTube Data API.
 // Quota (default settings): ~100 units per keyword page + ~2 units per channel analysed.
@@ -13,6 +14,7 @@ export interface NicheQuery {
     keywords: string;               // comma separated (as typed by the user), max 10 used
     searchKeywords?: string;        // translated keywords actually sent to YouTube
     translate?: boolean;            // auto-translate keywords to the target language (default on)
+    prefilter?: Pick<NicheFilters, 'maxChannelAgeDays' | 'minSubs' | 'maxSubs' | 'maxVideos' | 'minBestViews'> & { format?: NicheFilters['format'] }; // channel filters applied before deep analysis
     videoPublishedWithinDays: number;
     regionCode?: string;            // e.g. VN, US
     relevanceLanguage?: string;     // e.g. vi, en
@@ -59,6 +61,10 @@ export interface NicheChannel {
     opportunityScore: number;       // 0..100
     nicheTags: string[];
     matchedVideoIds: string[];
+    topMatchedViews?: number;       // most viewed video found by the search (within the date window)
+    topMatchedTitle?: string;
+    topMatchedVideoId?: string;
+    outlierRatio?: number;          // topMatchedViews / subscribers
     faceless?: FacelessGuess;
     fetchedAt: string;
 }
@@ -66,6 +72,7 @@ export interface NicheChannel {
 export interface NicheFilters {
     maxChannelAgeDays: number;      // 0 = any
     minMedianViews: number;
+    minBestViews: number;           // standout video (found in the window) ≥
     minViewsPerSub: number;
     minSubs: number;
     maxSubs: number;                // 0 = any
@@ -76,14 +83,14 @@ export interface NicheFilters {
 }
 
 export const DEFAULT_FILTERS: NicheFilters = {
-    maxChannelAgeDays: 90, minMedianViews: 10000, minViewsPerSub: 0, minSubs: 0, maxSubs: 0,
+    maxChannelAgeDays: 90, minMedianViews: 0, minBestViews: 10000, minViewsPerSub: 0, minSubs: 0, maxSubs: 0,
     maxVideos: 0, format: 'long', monetization: 'any', facelessOnly: false,
 };
 
 export const MAX_KEYWORDS = 10;
 
 export const estimateQuota = (q: NicheQuery) =>
-    Math.min(MAX_KEYWORDS, splitKeywords(q.keywords).length || 1) * q.pagesPerKeyword * 100 + Math.ceil(q.maxChannels / 50) + q.maxChannels * 2;
+    Math.min(MAX_KEYWORDS, splitKeywords(q.keywords).length || 1) * (q.pagesPerKeyword + 1) * 100 + 10 + q.maxChannels * 2;
 
 export const splitKeywords = (s: string) => Array.from(new Set(s.split(/[,;\n]/).map(x => x.trim()).filter(Boolean))).slice(0, MAX_KEYWORDS);
 
@@ -161,25 +168,28 @@ export const computeChannelMetrics = (base: Omit<NicheChannel, 'medianViews' | '
     }
 
     const age = ageDays <= 90 ? 1 : ageDays <= 180 ? 0.7 : ageDays <= 365 ? 0.4 : 0.15;
-    const perf = Math.min(1, Math.log10(Math.max(1, medianViews)) / 6);
-    const eff = Math.min(1, viewsPerSub / 5);
+    const standout = Math.max(bestViews, base.topMatchedViews || 0);
+    const perf = Math.min(1, Math.log10(Math.max(1, Math.max(medianViews, standout * 0.5))) / 6);
+    const outlier = standout / Math.max(100, base.subs || 0);
+    const eff = Math.min(1, Math.max(viewsPerSub / 5, outlier / 20));
     const few = base.videoCount <= 30 ? 1 : base.videoCount <= 100 ? 0.6 : 0.3;
     const opportunityScore = Math.round(100 * (0.3 * age + 0.35 * perf + 0.2 * eff + 0.15 * few));
 
     return { ...base, ageDays, medianViews, bestViews, viewsPerSub, uploadsPerWeek, shortsShare, avgDurationSec, monetization, opportunityScore };
 };
 
-export type FilterKey = 'maxChannelAgeDays' | 'minMedianViews' | 'minViewsPerSub' | 'minSubs' | 'maxSubs' | 'maxVideos' | 'format' | 'monetization' | 'facelessOnly';
+export type FilterKey = 'maxChannelAgeDays' | 'minMedianViews' | 'minBestViews' | 'minViewsPerSub' | 'minSubs' | 'maxSubs' | 'maxVideos' | 'format' | 'monetization' | 'facelessOnly';
 
 /** One check per filter; faceless is only applied once channels have been classified. */
 const CHECKS: { key: FilterKey; label: (f: NicheFilters) => string; pass: (c: NicheChannel, f: NicheFilters, classified: boolean) => boolean; reset: Partial<NicheFilters> }[] = [
     { key: 'maxChannelAgeDays', label: f => `kênh già hơn ${f.maxChannelAgeDays} ngày`, pass: (c, f) => !f.maxChannelAgeDays || c.ageDays <= f.maxChannelAgeDays, reset: { maxChannelAgeDays: 0 } },
     { key: 'minMedianViews', label: f => `view trung bình dưới ${f.minMedianViews.toLocaleString('vi-VN')}`, pass: (c, f) => c.medianViews >= (f.minMedianViews || 0), reset: { minMedianViews: 0 } },
+    { key: 'minBestViews', label: f => `không có video nào đạt ${(f.minBestViews || 0).toLocaleString('vi-VN')} view`, pass: (c, f) => Math.max(c.bestViews, c.topMatchedViews || 0) >= (f.minBestViews || 0), reset: { minBestViews: 0 } },
     { key: 'minViewsPerSub', label: f => `view/sub dưới ${f.minViewsPerSub}`, pass: (c, f) => c.viewsPerSub >= (f.minViewsPerSub || 0), reset: { minViewsPerSub: 0 } },
     { key: 'minSubs', label: f => `ít hơn ${f.minSubs.toLocaleString('vi-VN')} sub`, pass: (c, f) => c.subs >= (f.minSubs || 0), reset: { minSubs: 0 } },
     { key: 'maxSubs', label: f => `nhiều hơn ${f.maxSubs.toLocaleString('vi-VN')} sub`, pass: (c, f) => !f.maxSubs || c.subs <= f.maxSubs, reset: { maxSubs: 0 } },
     { key: 'maxVideos', label: f => `nhiều hơn ${f.maxVideos} video`, pass: (c, f) => !f.maxVideos || c.videoCount <= f.maxVideos, reset: { maxVideos: 0 } },
-    { key: 'format', label: f => f.format === 'shorts' ? 'không phải kênh Shorts' : 'không phải kênh video dài', pass: (c, f) => f.format === 'any' || (f.format === 'shorts' ? c.shortsShare >= 0.6 : c.shortsShare < 0.4), reset: { format: 'any' } },
+    { key: 'format', label: f => f.format === 'shorts' ? 'không phải kênh Shorts' : 'không phải kênh video dài', pass: (c, f) => f.format === 'any' || (f.format === 'shorts' ? c.shortsShare >= 0.5 : c.shortsShare < 0.5), reset: { format: 'any' } },
     { key: 'monetization', label: () => 'chưa đủ điều kiện kiếm tiền', pass: (c, f) => f.monetization === 'any' || (f.monetization === 'likely' ? c.monetization === 'likely' : c.monetization === 'likely' || c.monetization === 'possible'), reset: { monetization: 'any' } },
     { key: 'facelessOnly', label: () => 'không phải kênh ẩn mặt', pass: (c, f, classified) => !f.facelessOnly || !classified || c.faceless === 'yes', reset: { facelessOnly: false } },
 ];
@@ -255,40 +265,106 @@ export const analyseChannels = async (channelIds: string[], apiKey: string, matc
     return out;
 };
 
+const NON_LATIN = /[\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0900-\u0DFF\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+const LATIN_LANGS = new Set(['en', 'es', 'pt', 'fr', 'de', 'vi', 'id', 'it', 'nl', 'pl', 'tr']);
+/** True when a title is clearly written in another script than the target language (e.g. Hindi when searching English). */
+export const wrongScript = (title: string, lang: string) => {
+    if (!lang || !LATIN_LANGS.has(lang)) return false;
+    const chars = (title.match(NON_LATIN) ? title.match(new RegExp(NON_LATIN.source, 'g'))!.length : 0);
+    return chars >= 3;
+};
+
+/**
+ * 1) search videos (most viewed + most relevant) for every keyword
+ * 2) read view counts of all found videos and the age/size of all their channels (cheap)
+ * 3) keep channels that match the channel filters and rank them by "standout video vs channel size"
+ * 4) analyse only the best ones in depth
+ */
 export const searchNiche = async (q: NicheQuery, apiKey: string, onProgress?: (msg: string) => void, excludeIds: string[] = []): Promise<NicheChannel[]> => {
+    const filters = q.prefilter;
     if (!apiKey) throw new Error('Chưa có YouTube API key. Vào Cài đặt để nhập.');
     const keywords = splitKeywords(q.searchKeywords || q.keywords);
     if (!keywords.length) throw new Error('Nhập ít nhất 1 từ khóa ngách.');
     const publishedAfter = new Date(Date.now() - q.videoPublishedWithinDays * DAY).toISOString();
-    const counts: Record<string, number> = {};
+    const lang = targetLanguage(q.relevanceLanguage, q.regionCode);
     const matched: Record<string, string[]> = {};
+    // When the user wants long-form (or Shorts) channels but left "Độ dài video" on any, search that format directly:
+    // otherwise Shorts dominate the results and long-form channels never reach the analysis.
+    const fmt = filters?.format;
+    const durFor = (order: string) => q.videoDuration !== 'any' ? q.videoDuration
+        : fmt === 'long' ? (order === 'viewCount' ? 'long' : 'medium')
+        : fmt === 'shorts' ? 'short' : 'any';
+    const passes: { order: string; pages: number }[] = [{ order: 'viewCount', pages: q.pagesPerKeyword }, { order: 'relevance', pages: 1 }];
 
     for (const kw of keywords) {
-        let pageToken = '';
-        for (let page = 0; page < q.pagesPerKeyword; page++) {
-            onProgress?.(`Đang tìm video "${kw}"${q.pagesPerKeyword > 1 ? ` (trang ${page + 1})` : ''}…`);
-            const params: Record<string, string> = { part: 'snippet', type: 'video', q: kw, order: 'viewCount', maxResults: '50', publishedAfter };
-            if (q.videoDuration !== 'any') params.videoDuration = q.videoDuration;
-            if (q.regionCode) params.regionCode = q.regionCode;
-            if (q.relevanceLanguage) params.relevanceLanguage = q.relevanceLanguage;
-            if (pageToken) params.pageToken = pageToken;
-            const res = await apiGet('search', params, apiKey);
-            (res.items || []).forEach((it: any) => {
-                const cid = it.snippet?.channelId;
-                if (!cid || excludeIds.includes(cid)) return;
-                counts[cid] = (counts[cid] || 0) + 1;
-                const vid = it.id?.videoId;
-                matched[cid] = matched[cid] || [];
-                if (vid && !matched[cid].includes(vid)) matched[cid].push(vid);
-            });
-            pageToken = res.nextPageToken;
-            if (!pageToken) break;
+        for (const pass of passes) {
+            let pageToken = '';
+            for (let page = 0; page < pass.pages; page++) {
+                onProgress?.(`Đang tìm video "${kw}" (${pass.order === 'viewCount' ? 'nhiều view nhất' : 'liên quan nhất'}${pass.pages > 1 ? `, trang ${page + 1}` : ''})…`);
+                const params: Record<string, string> = { part: 'snippet', type: 'video', q: kw, order: pass.order, maxResults: '50', publishedAfter };
+                const dur = durFor(pass.order);
+                if (dur !== 'any') params.videoDuration = dur;
+                if (q.regionCode) params.regionCode = q.regionCode;
+                if (lang) params.relevanceLanguage = lang;
+                if (pageToken) params.pageToken = pageToken;
+                const res = await apiGet('search', params, apiKey);
+                (res.items || []).forEach((it: any) => {
+                    const cid = it.snippet?.channelId, vid = it.id?.videoId;
+                    if (!cid || !vid || excludeIds.includes(cid)) return;
+                    (matched[cid] = matched[cid] || []);
+                    if (!matched[cid].includes(vid)) matched[cid].push(vid);
+                });
+                pageToken = res.nextPageToken;
+                if (!pageToken) break;
+            }
         }
     }
-    const ids = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, q.maxChannels).map(([id]) => id);
-    if (!ids.length) return [];
-    const channels = await analyseChannels(ids, apiKey, matched, onProgress);
-    return channels.sort((a, b) => b.opportunityScore - a.opportunityScore);
+    const channelIds = Object.keys(matched);
+    if (!channelIds.length) return [];
+
+    // views of every matched video (1 unit per 50)
+    onProgress?.(`Đang đọc lượt xem của ${Object.values(matched).flat().length} video…`);
+    const allVideos = Array.from(new Set(Object.values(matched).flat()));
+    const vinfo: Record<string, { views: number; title: string; channelId: string }> = {};
+    for (let i = 0; i < allVideos.length; i += 50) {
+        const r = await apiGet('videos', { part: 'snippet,statistics', id: allVideos.slice(i, i + 50).join(',') }, apiKey);
+        (r.items || []).forEach((v: any) => { vinfo[v.id] = { views: parseInt(v.statistics?.viewCount || '0', 10), title: v.snippet?.title || '', channelId: v.snippet?.channelId }; });
+    }
+    // channel age & size (1 unit per 50)
+    onProgress?.(`Đang xem tuổi và quy mô ${channelIds.length} kênh…`);
+    const cinfo: Record<string, { ageDays: number; subs: number; videos: number }> = {};
+    for (let i = 0; i < channelIds.length; i += 50) {
+        const r = await apiGet('channels', { part: 'snippet,statistics', id: channelIds.slice(i, i + 50).join(','), maxResults: '50' }, apiKey);
+        (r.items || []).forEach((c: any) => {
+            cinfo[c.id] = { ageDays: Math.max(1, Math.floor((Date.now() - new Date(c.snippet?.publishedAt).getTime()) / DAY)), subs: parseInt(c.statistics?.subscriberCount || '0', 10), videos: parseInt(c.statistics?.videoCount || '0', 10) };
+        });
+    }
+
+    const pre = channelIds.map(id => {
+        const vids = (matched[id] || []).map(v => ({ id: v, ...vinfo[v] })).filter(v => v.title);
+        const top = vids.sort((a, b) => b.views - a.views)[0];
+        const ci = cinfo[id];
+        return { id, top, ci };
+    }).filter(x => x.top && x.ci)
+        .filter(x => !wrongScript(x.top.title, lang))
+        .filter(x => !filters || (
+            (!filters.maxChannelAgeDays || x.ci.ageDays <= filters.maxChannelAgeDays) &&
+            x.ci.subs >= (filters.minSubs || 0) && (!filters.maxSubs || x.ci.subs <= filters.maxSubs) &&
+            (!filters.maxVideos || x.ci.videos <= filters.maxVideos) &&
+            x.top.views >= (filters.minBestViews || 0)))
+        .map(x => ({ ...x, score: Math.log10(Math.max(10, x.top.views)) * 2 + Math.log10(Math.max(1, x.top.views / Math.max(100, x.ci.subs))) * 3 + (x.ci.ageDays <= 90 ? 2 : x.ci.ageDays <= 365 ? 1 : 0) }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, q.maxChannels);
+    if (!pre.length) return [];
+
+    const channels = await analyseChannels(pre.map(p => p.id), apiKey, matched, onProgress);
+    const topBy = Object.fromEntries(pre.map(p => [p.id, p.top]));
+    return channels.map(c => {
+        const t = topBy[c.id];
+        if (!t) return c;
+        const withTop = { ...c, topMatchedViews: t.views, topMatchedTitle: t.title, topMatchedVideoId: t.id, outlierRatio: t.views / Math.max(1, c.subs) };
+        return computeChannelMetrics(withTop as any);
+    }).sort((a, b) => b.opportunityScore - a.opportunityScore);
 };
 
 /** Builds a search for channels similar to the given one (from its niche tags + title keywords). */
