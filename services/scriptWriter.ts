@@ -3,6 +3,7 @@ import { callAI, parseJsonLoose } from './aiClient';
 import { ScriptEngine, WORDS_PER_MINUTE, countWords } from './competitorEngine';
 import { fitDescription, fitTags, normalizeHashtag } from './channelKitService';
 import { cleanForTTS } from './ttsClean';
+import { analyseChapter, needsRevision, revisionNotes, usedOpeners, VI_CLICHES, EN_CLICHES } from './scriptQuality';
 
 // "Gõ tiêu đề → kịch bản": research, outline, chapter-by-chapter writing, review, packaging.
 
@@ -47,12 +48,36 @@ const arr = (x: any): string[] => Array.isArray(x) ? x.map(v => String(v ?? '').
 const str = (x: any) => String(x ?? '').trim();
 
 /** Rules added by the app to every writing call (independent of how the master prompt was edited). */
-export const SYSTEM_WRITING_RULES = (lang: 'vi' | 'en') => `[QUY TẮC HỆ THỐNG — LUÔN ÁP DỤNG]
-1. Nội dung NGUYÊN BẢN của kênh: không chép, không diễn đạt sát câu chữ của bất kỳ kênh nào khác.
-2. Dữ kiện phải đúng sự thật; chỗ nào chưa chắc chắn thì nói rõ là giả thuyết/tranh cãi, không bịa số liệu, tên, ngày.
-3. Văn bản sẽ đưa THẲNG vào công cụ đọc giọng (TTS), nên phải SẠCH 100%: mỗi câu một dòng; không tiêu đề chương, không nhãn (Hook:, Người dẫn:, Chương 1:...), không gạch đầu dòng, không markdown, không emoji; không ghi chú, không chỉ dẫn hình ảnh/âm thanh/nhạc nền, không chú thích trong ngoặc.
-4. ${lang === 'vi' ? 'Mọi con số, năm, ngày tháng, phần trăm, số La Mã đều viết thành chữ tiếng Việt (ví dụ: năm một nghìn chín trăm năm mươi tư, hai mươi phần trăm, thế kỷ mười lăm); viết đầy đủ, không viết tắt (Thành phố Hồ Chí Minh, không viết TP.HCM).' : 'Write every number, year, date and percentage as words; no abbreviations.'}
-5. Chỉ xuất lời thoại người dẫn, không hỏi lại, không giải thích việc mình đang làm.`;
+export const SYSTEM_WRITING_RULES = (lang: 'vi' | 'en') => `[QUY TẮC HỆ THỐNG — LUÔN ÁP DỤNG, ƯU TIÊN CAO NHẤT]
+
+A. GIÁ TRỊ THÔNG TIN (chống chung chung)
+1. Mỗi đoạn ba đến năm câu phải có ít nhất MỘT chi tiết cụ thể kiểm chứng được: tên người, địa danh, mốc thời gian, con số, trích dẫn từ nguồn, hoặc một sự việc cụ thể. Không có chi tiết thì không viết đoạn đó.
+2. Cấm câu nói chung chung không mang thông tin (kiểu "đây là một sự kiện quan trọng", "điều này đã thay đổi tất cả"). Thay bằng: cái gì đã thay đổi, thay đổi cho ai, bao nhiêu, khi nào.
+3. "Cho thấy" thay vì "kể lể": dựng cảnh bằng hành động, đồ vật, âm thanh, quyết định của nhân vật; để khán giả tự rút ra kết luận.
+4. Mỗi chương phải có ít nhất một "khoảnh khắc ồ": một sự thật ít người biết, một nghịch lý, một chi tiết đảo ngược hiểu biết phổ biến, có căn cứ.
+5. Giải thích NGUYÊN NHÂN và HỆ QUẢ, không chỉ liệt kê sự kiện. Đặt sự kiện trong bức tranh lớn để khán giả hiểu vì sao nó quan trọng với họ hôm nay.
+
+B. GIỮ CHÂN (khán giả không muốn rời một giây)
+6. Cứ khoảng sáu mươi đến chín mươi giây lời đọc lại mở một câu hỏi hoặc lời hứa mới, và trả lời một câu hỏi đã mở trước đó (vòng lặp tò mò lồng nhau).
+7. Xen kẽ nhịp: câu ngắn dồn dập ở cao trào; câu dài, giàu hình ảnh ở đoạn dựng bối cảnh. Đổi góc nhìn (nhân vật, người chứng kiến, kẻ thù, hậu thế) để làm mới cảm xúc.
+8. Không bao giờ để hai chương liên tiếp có cùng cấu trúc. Không mở hai đoạn liền nhau theo cùng một kiểu.
+
+C. CHỐNG LẶP
+9. Không lặp lại ý, câu, ví dụ, so sánh hay hình ảnh đã dùng ở chương trước. Không tóm tắt lại điều đã nói.
+10. Đa dạng cách mở câu; không mở nhiều câu bằng cùng một cụm từ. Không lạm dụng câu hỏi tu từ (tối đa hai câu cho mỗi chương).
+11. Tránh tuyệt đối các sáo ngữ: ${(lang === 'vi' ? VI_CLICHES : EN_CLICHES).slice(0, 26).map(c => `"${c}"`).join(', ')}.
+
+D. AN TOÀN (YouTube và pháp luật)
+12. Dữ kiện phải đúng; chỗ chưa chắc chắn hoặc còn tranh cãi phải nói rõ là giả thuyết, nêu các quan điểm, không bịa số liệu, tên, ngày, lời nói.
+13. Không mô tả chi tiết bạo lực, tra tấn, máu me hay cách thức gây hại; nói về chiến tranh, tội ác ở mức sự kiện và hậu quả.
+14. Không kích động thù ghét dân tộc, tôn giáo, giới tính; không xúc phạm cá nhân, tổ chức. Chủ đề chính trị, chủ quyền, lịch sử nhạy cảm: trình bày khách quan, theo sử liệu chính thống, không xuyên tạc, phù hợp pháp luật Việt Nam.
+15. Không đưa lời khuyên y tế, tài chính, pháp lý như chỉ dẫn; không hứa hẹn kết quả.
+16. Nội dung NGUYÊN BẢN của kênh: không chép, không diễn đạt sát câu chữ của bất kỳ kênh nào khác.
+
+E. ĐỊNH DẠNG CHO GIỌNG ĐỌC (TTS)
+17. Văn bản đưa THẲNG vào công cụ đọc giọng nên phải SẠCH 100%: mỗi câu một dòng; không tiêu đề chương, không nhãn (Hook:, Người dẫn:, Chương 1:...), không gạch đầu dòng, không markdown, không emoji; không ghi chú, không chỉ dẫn hình ảnh, âm thanh, nhạc nền, không chú thích trong ngoặc.
+18. ${lang === 'vi' ? 'Mọi con số, năm, ngày tháng, phần trăm, số La Mã đều viết thành chữ tiếng Việt (ví dụ: năm một nghìn chín trăm năm mươi tư, hai mươi phần trăm, thế kỷ mười lăm); viết đầy đủ, không viết tắt (Thành phố Hồ Chí Minh, không viết TP.HCM).' : 'Write every number, year, date and percentage as words; no abbreviations.'}
+19. Chỉ xuất lời thoại người dẫn, không hỏi lại, không giải thích việc mình đang làm.`;
 
 const fill = (tpl: string, title: string) => (tpl || '').replace(/\{\{\s*TITLE\s*\}\}/g, title);
 
@@ -60,7 +85,15 @@ const fill = (tpl: string, title: string) => (tpl || '').replace(/\{\{\s*TITLE\s
 export const researchTopic = async (title: string, brief: string | undefined, engine: ScriptEngine, ai: AI): Promise<{ text: string; grounded: boolean }> => {
     const useGemini = !!ai.apiKeys.gemini;
     const prompt = `Bạn là nhà nghiên cứu cho kênh YouTube "${engine.myChannelName}". Hãy nghiên cứu thật kỹ đề tài video: "${title}".
-${brief ? `Định hướng: ${brief}\n` : ''}Viết báo cáo tư liệu 1500-2500 chữ bằng ${engine.language === 'vi' ? 'tiếng Việt' : 'tiếng Anh'}: bối cảnh, mốc thời gian chính xác, nhân vật, diễn biến, số liệu, nguyên nhân – hệ quả, các góc nhìn khác nhau, chi tiết ít người biết nhưng có nguồn, những điểm còn tranh cãi. Cuối báo cáo liệt kê nguồn tham khảo.`;
+${brief ? `Định hướng: ${brief}\n` : ''}Viết báo cáo tư liệu 2000-3000 chữ bằng ${engine.language === 'vi' ? 'tiếng Việt' : 'tiếng Anh'}, gồm các phần:
+1. BỐI CẢNH và DÒNG THỜI GIAN chính xác (ngày, tháng, năm, địa điểm).
+2. NHÂN VẬT: ai, vai trò, động cơ, những quyết định then chốt, lời nói được ghi chép (có nguồn).
+3. KHO CHI TIẾT ĐẮT GIÁ: ít nhất 30 chi tiết cụ thể, đánh số, mỗi dòng một chi tiết (con số, sự việc nhỏ, đồ vật, thời tiết, khoảng cách, giá cả, lời trích...) — đây là nguyên liệu để kịch bản không chung chung.
+4. ĐIỀU ÍT NGƯỜI BIẾT / NGHỊCH LÝ: ít nhất 6 sự thật bất ngờ có căn cứ.
+5. NGUYÊN NHÂN – HỆ QUẢ và ý nghĩa đối với ngày nay.
+6. CÁC GÓC NHÌN KHÁC NHAU và điểm còn tranh cãi (ghi rõ là tranh cãi).
+7. NGUỒN THAM KHẢO.
+Không bịa đặt; chi tiết nào không chắc chắn thì ghi "(chưa kiểm chứng)".`;
     if (useGemini) {
         try {
             const text = await callAI('gemini', 'gemini-2.5-flash', ai.apiKeys.gemini, prompt, [], { json: false, googleSearch: true, maxTokens: 8000 });
@@ -79,7 +112,12 @@ export const outlineScript = async (title: string, brief: string | undefined, re
 ---
 NHIỆM VỤ LÚC NÀY: lập DÀN Ý cho video "${title}" dài ${targetMinutes} phút (~${words} chữ).
 ${brief ? `Định hướng thêm: ${brief}\n` : ''}Khung phần gợi ý (tỉ lệ thời lượng): ${engine.prompts.outlineTemplate.map(p => `${p.part} ${p.sharePct}% (${p.purpose})`).join(' | ')}
-Chia thành 5-9 chương; mỗi chương có tiêu đề, mục tiêu cảm xúc/kiến thức, 3-6 ý chính lấy từ tư liệu, và số chữ (tổng ≈ ${words}).
+Chia thành 5-9 chương; mỗi chương có tiêu đề, mục tiêu cảm xúc/kiến thức, 4-7 ý chính, và số chữ (tổng ≈ ${words}).
+Bắt buộc cho từng chương:
+- Ý chính phải là CHI TIẾT CỤ THỂ lấy từ tư liệu (tên, mốc thời gian, con số, sự việc), không ghi ý chung chung. Mỗi chi tiết của "kho chi tiết" chỉ được giao cho MỘT chương, không chương nào trùng chi tiết.
+- Một "khoảnh khắc ồ" (sự thật bất ngờ) riêng cho chương đó, ghi trong keyPoints với tiền tố "BẤT NGỜ:".
+- Một câu hỏi bỏ ngỏ cuối chương để móc sang chương sau, ghi trong keyPoints với tiền tố "MÓC:".
+- Mỗi chương dùng một cách dẫn chuyện khác nhau (cảnh mở in medias res, góc nhìn nhân vật, đối thoại, so sánh với hôm nay, đếm ngược, giải mã bằng chứng...).
 TƯ LIỆU:
 ${research.slice(0, 20000)}
 
@@ -109,7 +147,7 @@ ${draft.brief ? `Định hướng: ${draft.brief}\n` : ''}Hook đã chốt: ${dr
 DÀN Ý: ${draft.chapters.map((c, i) => `${i + 1}. ${c.title} — ${c.goal}`).join(' | ')}
 TƯ LIỆU (chỉ dùng dữ kiện có ở đây hoặc kiến thức chắc chắn):
 ${draft.research.slice(0, 14000)}
-${prev ? `\nĐOẠN CUỐI CHƯƠNG TRƯỚC (viết tiếp liền mạch, không lặp lại):\n${prev.slice(-1500)}\n` : ''}
+${prev ? `\nĐOẠN CUỐI CHƯƠNG TRƯỚC (viết tiếp liền mạch, không lặp lại):\n${prev.slice(-1500)}\n` : ''}${index > 0 ? `\nĐÃ KỂ Ở CÁC CHƯƠNG TRƯỚC (TUYỆT ĐỐI không kể lại, không dùng lại chi tiết này): ${draft.chapters.slice(0, index).map((c, i) => `chương ${i + 1}: ${c.keyPoints.join('; ')}`).join(' || ').slice(0, 3000)}\n` : ''}${usedOpeners(draft.chapters.slice(0, index).map(c => c.text)).length ? `CÁCH MỞ CÂU ĐÃ DÙNG NHIỀU (không dùng nữa): ${usedOpeners(draft.chapters.slice(0, index).map(c => c.text)).map(o => `"${o}…"`).join(', ')}\n` : ''}
 NHIỆM VỤ: viết TRỌN chương ${index + 1}/${draft.chapters.length}: "${ch.title}".
 Mục tiêu: ${ch.goal}
 Ý chính: ${ch.keyPoints.join('; ')}
@@ -124,7 +162,27 @@ Chỉ xuất lời thoại của chương này.`;
         const more = await callAI(ai.provider, ai.model, keyOf(ai), `${base}\n\nPHẦN ĐÃ VIẾT (quá ngắn, cần viết TIẾP thêm khoảng ${ch.targetWords - countWords(text)} chữ, nối liền mạch, không lặp):\n${text.slice(-3000)}`, [], { json: false, maxTokens: 12000 });
         text = `${text}\n${more.trim()}`;
     }
-    return cleanForTTS(cleanScript(text), engine.language);
+    text = cleanForTTS(cleanScript(text), engine.language);
+
+    // quality gate: repetition, clichés, vagueness → one targeted rewrite
+    const previous = draft.chapters.slice(0, index).map(c => c.text);
+    const report = analyseChapter(text, previous, engine.language);
+    if (needsRevision(report)) {
+        const fix = `${base}
+
+BẢN NHÁP CHƯƠNG NÀY (cần SỬA, giữ độ dài và mạch truyện):
+${text}
+
+LỖI CHẤT LƯỢNG PHÁT HIỆN TỰ ĐỘNG:
+${revisionNotes(report)}
+
+Hãy viết lại TOÀN BỘ chương đã sửa hết các lỗi trên: thay câu lặp và câu chung chung bằng chi tiết cụ thể mới từ tư liệu, đa dạng cách mở câu, bỏ sáo ngữ. Chỉ xuất lời thoại.`;
+        try {
+            const revised = cleanForTTS(cleanScript((await callAI(ai.provider, ai.model, keyOf(ai), fix, [], { json: false, maxTokens: 16000 })).trim()), engine.language);
+            if (countWords(revised) >= ch.targetWords * 0.7 && analyseChapter(revised, previous, engine.language).score >= report.score) text = revised;
+        } catch (e) { console.warn('quality rewrite failed', e); }
+    }
+    return text;
 };
 
 /** Removes markdown/headers the model may still add. */
@@ -140,7 +198,7 @@ export const cleanScript = (t: string) => t
 // ---- stage 4: review ----
 export const reviewScript = async (draft: ScriptDraft, engine: ScriptEngine, ai: AI): Promise<string[]> => {
     const full = draft.chapters.map((c, i) => `[Chương ${i + 1}: ${c.title}]\n${c.text}`).join('\n\n');
-    const prompt = `Bạn là biên tập viên trưởng kiêm người kiểm chứng sử liệu. Đọc kịch bản video "${draft.title}" của kênh "${engine.myChannelName}" và liệt kê tối đa 12 vấn đề CỤ THỂ cần sửa (ghi rõ chương): sai/không chắc về dữ kiện, chỗ lặp ý, chuyển chương gượng, đoạn nhạt cần tăng kịch tính, câu khó đọc với giọng AI, rủi ro chính sách YouTube (bạo lực chi tiết, thông tin sai lệch, nội dung nhạy cảm chính trị). Nếu ổn, ghi điểm mạnh.
+    const prompt = `Bạn là biên tập viên trưởng kiêm người kiểm chứng sử liệu. Đọc kịch bản video "${draft.title}" của kênh "${engine.myChannelName}" và liệt kê tối đa 12 vấn đề CỤ THỂ cần sửa (ghi rõ chương): sai/không chắc về dữ kiện, chỗ lặp ý hoặc lặp cách viết, đoạn chung chung thiếu chi tiết, chuyển chương gượng, đoạn nhạt cần tăng kịch tính, câu khó đọc với giọng AI, rủi ro chính sách YouTube (bạo lực chi tiết, thông tin sai lệch, nội dung nhạy cảm chính trị). Nếu ổn, ghi điểm mạnh.
 TƯ LIỆU THAM CHIẾU:
 ${draft.research.slice(0, 8000)}
 KỊCH BẢN:

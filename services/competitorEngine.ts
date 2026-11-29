@@ -255,6 +255,10 @@ Hãy viết một PROMPT CHUẨN (master prompt) để AI viết kịch bản ch
 - Tính GIÁO DỤC cao hơn: dữ kiện thật, có nguồn, giải thích nguyên nhân – hệ quả, nhiều góc nhìn.
 - Tính GIẢI TRÍ cao hơn: hook mạnh hơn, nhiều vòng lặp tò mò, đối thoại, cao trào, cảm xúc.
 - Giọng và bản sắc RIÊNG theo DNA kênh, không nhại giọng đối thủ; câu chữ luôn nguyên bản.
+- CHỐNG CHUNG CHUNG: mỗi đoạn phải có chi tiết cụ thể (tên, mốc, con số, sự việc, trích dẫn); cấm câu sáo rỗng; mỗi chương có một "khoảnh khắc ồ" có căn cứ; giải thích nguyên nhân, hệ quả và ý nghĩa với khán giả hôm nay.
+- CHỐNG LẶP: không lặp ý, ví dụ, hình ảnh, cách mở câu; mỗi chương một cách dẫn chuyện khác (in medias res, góc nhìn nhân vật, đối thoại, giải mã bằng chứng, so sánh với hôm nay...).
+- GIỮ CHÂN: vòng lặp tò mò lồng nhau, cứ 60-90 giây mở một câu hỏi mới và trả lời một câu hỏi cũ; nhịp câu thay đổi theo cảm xúc.
+- AN TOÀN: đúng sự thật, nêu rõ chỗ còn tranh cãi; không mô tả chi tiết bạo lực; không kích động thù ghét; chủ đề chính trị, lịch sử nhạy cảm trình bày khách quan, phù hợp chính sách YouTube và pháp luật Việt Nam.
 - Viết bằng ${settings.language === 'vi' ? 'tiếng Việt' : 'tiếng Anh'}.
 
 DNA KÊNH "${mine.name}":
@@ -264,7 +268,7 @@ GIẢI MÃ ĐỐI THỦ:
 ${decodeToText(decode)}
 
 Yêu cầu đầu ra:
-- masterPrompt: prompt hoàn chỉnh, chi tiết (1200-2500 chữ), có các mục: VAI TRÒ, MỤC TIÊU, GIỌNG KÊNH, CẤU TRÚC KỊCH BẢN (các phần + % thời lượng + kỹ thuật từng phần), HOOK 30 GIÂY ĐẦU, HỆ THỐNG GIỮ CHÂN, CHUẨN GIÁO DỤC, CHUẨN GIẢI TRÍ, NÂNG CẤP SO VỚI ĐỐI THỦ, KẾT & KÊU GỌI, ĐIỀU CẤM. Dùng {{TITLE}} ở chỗ cần tiêu đề video. Không nhắc tên kênh đối thủ.
+- masterPrompt: prompt hoàn chỉnh, chi tiết (1200-2500 chữ), có các mục: VAI TRÒ, MỤC TIÊU, GIỌNG KÊNH, CẤU TRÚC KỊCH BẢN (các phần + % thời lượng + kỹ thuật từng phần), HOOK 30 GIÂY ĐẦU, HỆ THỐNG GIỮ CHÂN, CHUẨN GIÁO DỤC (mật độ chi tiết), CHUẨN GIẢI TRÍ, CHỐNG LẶP & CHỐNG SÁO NGỮ, NÂNG CẤP SO VỚI ĐỐI THỦ, AN TOÀN NỘI DUNG, KẾT & KÊU GỌI, ĐIỀU CẤM. Dùng {{TITLE}} ở chỗ cần tiêu đề video. Không nhắc tên kênh đối thủ.
 - outlineTemplate: các phần của kịch bản với sharePct cộng lại = 100.
 - titlePrompt: prompt tạo 10 tiêu đề theo công thức đã nâng cấp, dùng {{TITLE}}.
 - thumbnailPrompt: quy tắc thumbnail (bố cục, màu, chủ thể, tối đa mấy chữ, vị trí chữ) để tạo ảnh nền tiếng Anh + 2 dòng chữ ngắn.
@@ -284,12 +288,19 @@ Chỉ trả về JSON: {"masterPrompt":"","outlineTemplate":[{"part":"","sharePc
 export const trimVideosForStore = (videos: CompetitorVideo[]): CompetitorVideo[] =>
     videos.map(v => ({ ...v, description: v.description.slice(0, 3000), transcript: (v.transcript || '').slice(0, 2500) }));  // excerpt only: keeps the engine list light
 
+export const UPGRADE_PRESET = `Nâng cấp lên mức AN TOÀN NHẤT và CUỐN HÚT NHẤT, để khán giả không muốn rời một giây vì thông tin quá giá trị:
+1. Chống chung chung: bắt buộc mỗi đoạn có chi tiết cụ thể kiểm chứng được (tên, mốc thời gian, con số, sự việc, trích dẫn); cấm câu sáo rỗng; mỗi chương có ít nhất một sự thật bất ngờ có căn cứ.
+2. Chống lặp: cấm lặp ý, ví dụ, hình ảnh, cách mở câu; mỗi chương dùng một kỹ thuật dẫn chuyện khác nhau; giới hạn câu hỏi tu từ.
+3. Giữ chân: vòng lặp tò mò lồng nhau mỗi 60-90 giây; cliffhanger cuối mỗi chương; nhịp câu thay đổi; dựng cảnh bằng hành động và chi tiết giác quan.
+4. Giá trị: giải thích nguyên nhân – hệ quả, kết nối với cuộc sống khán giả hôm nay, để lại một bài học đáng nhớ.
+5. An toàn: đúng sự thật, ghi rõ chỗ còn tranh cãi; không mô tả chi tiết bạo lực; không kích động thù ghét; chủ đề chính trị và lịch sử nhạy cảm khách quan, phù hợp chính sách YouTube và pháp luật Việt Nam; nội dung nguyên bản 100%.`;
+
 /** Rewrites the master prompt following the user's instruction (keeps structure and {{TITLE}}). */
 export const upgradeMasterPrompt = async (engine: ScriptEngine, current: string, instruction: string, ai: AI): Promise<string> => {
     const apiKey = keyOf(ai);
     const prompt = `Bạn là kiến trúc sư prompt. Dưới đây là PROMPT CHUẨN đang dùng để viết kịch bản cho kênh YouTube "${engine.myChannelName}".
 Hãy NÂNG CẤP prompt theo yêu cầu của chủ kênh, giữ nguyên các mục đang tốt, giữ biến {{TITLE}}, không làm prompt ngắn đi trừ khi được yêu cầu.
-YÊU CẦU NÂNG CẤP: ${instruction || 'Làm kịch bản cuốn hút hơn, giàu kiến thức hơn, cảm xúc hơn, giữ chân người xem tốt hơn.'}
+YÊU CẦU NÂNG CẤP: ${instruction || UPGRADE_PRESET}
 
 PROMPT HIỆN TẠI:
 ${current}

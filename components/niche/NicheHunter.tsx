@@ -285,7 +285,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
                 </div>
             )}
 
-            {tab === 'find' && (
+            <div className={tab === 'find' ? '' : 'hidden'}>
                 <>
                     <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm space-y-3">
                         <div className="flex flex-col md:flex-row gap-2">
@@ -452,9 +452,9 @@ export const NicheHunter: React.FC<Props> = (props) => {
                         );
                     })()}
                 </>
-            )}
+            </div>
 
-            {tab === 'watch' && (
+            <div className={tab === 'watch' ? '' : 'hidden'}>
                 <WatchlistTab data={data} ytKey={ytKey} showToast={showToast}
                     onFormula={(id) => openEngineBuilder(id)}
                     onOldFormula={async (id) => {
@@ -466,21 +466,21 @@ export const NicheHunter: React.FC<Props> = (props) => {
                         finally { setBusy(b => { const n = { ...b }; delete n[id]; return n; }); }
                     }}
                     busyIds={busy} onKit={(id) => openKit(id)} />
-            )}
+            </div>
 
-            {tab === 'engine' && (
+            <div className={tab === 'engine' ? '' : 'hidden'}>
                 <EngineTab data={data} channels={channels} canManageChannel={canManageChannel} results={results}
                     apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel} showToast={showToast}
                     request={props.scriptRequest} onRequestHandled={props.onScriptRequestHandled}
                     onOpenProject={props.onOpenProject} onIdeaDone={props.onIdeaDone} initialCompetitorId={engineCompetitor}
                     initialMyChannelId={launch?.channelId} defaultCompetitorId={launch?.competitorIds[0]} />
-            )}
+            </div>
 
-            {tab === 'formula' && (
+            <div className={tab === 'formula' ? '' : 'hidden'}>
                 <FormulaTab {...props} openId={openFormulaId} setOpenId={setOpenFormulaId} onKit={(id) => openKit(id)} />
-            )}
+            </div>
 
-            {tab === 'kit' && (
+            <div className={tab === 'kit' ? '' : 'hidden'}>
                 <div className="space-y-4">
                     {launch && launch.competitorIds.length > 0 && !launch.channelId && (
                         <div className="p-4 rounded-xl bg-primary/5 border border-primary/30 flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -503,19 +503,19 @@ export const NicheHunter: React.FC<Props> = (props) => {
                             return id;
                         }} />
                 </div>
-            )}
+            </div>
 
-            {tab === 'ideas' && (
+            <div className={tab === 'ideas' ? '' : 'hidden'}>
                 <IdeasTab data={data} channels={channels} canManageChannel={canManageChannel} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel}
                     showToast={showToast} onAddIdeas={props.onAddIdeas} defaultChannelId={launch?.channelId}
                     onSaved={(n, chId) => { if (launch && launch.channelId === chId) data.saveLaunch({ ...launch, ideasAdded: (launch.ideasAdded || 0) + n }); }} />
-            )}
+            </div>
 
-            {tab === 'auto' && (
+            <div className={tab === 'auto' ? '' : 'hidden'}>
                 <AutoRunTab data={data} channels={channels} canManageChannel={canManageChannel} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel}
                     showToast={showToast} onSaveProjectDirect={props.onSaveProjectDirect} onIdeaDone={props.onIdeaDone} defaultChannelId={launch?.channelId}
                     onScriptSaved={(chId) => { const l = data.activeLaunch; if (l && l.channelId === chId) data.saveLaunch({ ...l, scriptsDone: (l.scriptsDone || 0) + 1 }); }} />
-            )}
+            </div>
 
             {kitFor && (
                 <KitOptionsModal channelTitle={kitFor.title} hasFormula={data.formulas.some(f => f.sourceChannelId === kitFor.id)}

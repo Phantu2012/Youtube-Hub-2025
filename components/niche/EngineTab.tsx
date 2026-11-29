@@ -6,7 +6,7 @@ import { NicheChannel } from '../../services/nicheService';
 import { resolveChannelInput } from '../../services/watchlistService';
 import {
     CompetitorScan, CompetitorVideo, ScriptEngine, WORDS_PER_MINUTE, buildEnginePrompts, countWords, decodeCompetitor,
-    fetchTranscript, scanCompetitor, suggestMinutes, trimVideosForStore, upgradeMasterPrompt,
+    fetchTranscript, scanCompetitor, suggestMinutes, trimVideosForStore, upgradeMasterPrompt, UPGRADE_PRESET,
 } from '../../services/competitorEngine';
 import {
     ScriptDraft, WriterStage, draftScriptText, draftWords, writeChapter, runScriptPipeline, newDraft, StopError, draftToProject,
@@ -14,6 +14,7 @@ import {
 import { friendlyAIError } from '../../services/channelExpertReview';
 import { formatCompact } from '../channelDashboardUtils';
 import { ThumbnailStudio } from './ThumbnailStudio';
+import { analyseChapter } from '../../services/scriptQuality';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 
@@ -40,6 +41,7 @@ interface Props {
 const inputCls = 'w-full p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm';
 const card = 'p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm';
 const DRAFT_KEY = 'ytbhub-script-draft';
+const BUILDER_KEY = 'ytbhub-engine-builder';
 
 const copyText = (t: string, toast: Toast, what = 'nội dung') => navigator.clipboard?.writeText(t).then(() => toast(`Đã sao chép ${what}.`, 'success'), () => toast('Không sao chép được.', 'error'));
 const download = (text: string, name: string) => {
@@ -64,13 +66,23 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
         return Array.from(m.entries());
     }, [data.watchlist, results]);
 
-    const [competitorId, setCompetitorId] = useState(initialCompetitorId || defaultCompetitorId || competitorOptions[0]?.[0] || '');
+    const saved = useMemo(() => { try { return JSON.parse(localStorage.getItem(BUILDER_KEY) || 'null'); } catch { return null; } }, []);
+    const [competitorId, setCompetitorId] = useState(initialCompetitorId || saved?.competitorId || defaultCompetitorId || competitorOptions[0]?.[0] || '');
     const [link, setLink] = useState('');
-    const [myId, setMyId] = useState(initialMyChannelId && myChannels.some(c => c.id === initialMyChannelId) ? initialMyChannelId : (myChannels[0]?.id || ''));
-    const [scan, setScan] = useState<CompetitorScan | null>(null);
-    const [picked, setPicked] = useState<string[]>([]);
-    const [tx, setTx] = useState<Record<string, { text: string; source?: string; error?: string; loading?: boolean }>>({});
-    const [minutes, setMinutes] = useState(25);
+    const [myId, setMyId] = useState(initialMyChannelId && myChannels.some(c => c.id === initialMyChannelId) ? initialMyChannelId : (saved?.myId && myChannels.some(c => c.id === saved.myId) ? saved.myId : (myChannels[0]?.id || '')));
+    const keepDraft = saved && (!initialCompetitorId || saved.scan?.channelId === initialCompetitorId);
+    const [scan, setScan] = useState<CompetitorScan | null>(keepDraft ? saved.scan : null);
+    const [picked, setPicked] = useState<string[]>(keepDraft ? saved.picked || [] : []);
+    const [tx, setTx] = useState<Record<string, { text: string; source?: string; error?: string; loading?: boolean }>>(keepDraft ? saved.tx || {} : {});
+    const [minutes, setMinutes] = useState(keepDraft ? saved.minutes || 25 : 25);
+    // autosave the draft (pasted transcripts are laborious to redo)
+    useEffect(() => {
+        try {
+            if (!scan) return;
+            const cleanTx = Object.fromEntries(Object.entries(tx).map(([k, v]: [string, any]) => [k, { text: v.text, source: v.source }]));
+            localStorage.setItem(BUILDER_KEY, JSON.stringify({ competitorId, myId, scan, picked, tx: cleanTx, minutes }));
+        } catch { /* storage full */ }
+    }, [competitorId, myId, scan, picked, tx, minutes]);
     const [busy, setBusy] = useState('');
     const [showAll, setShowAll] = useState(false);
 
@@ -126,6 +138,7 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
                 provider: selectedProvider, model: selectedModel,
             };
             await data.saveEngine(engine);
+            try { localStorage.removeItem(BUILDER_KEY); } catch { /* ignore */ }
             showToast(`Đã tạo bộ máy kịch bản từ "${scan.channelTitle}" cho kênh "${mine.name}".`, 'success');
             onDone(engine);
         } catch (e: any) {
@@ -297,6 +310,9 @@ const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: T
                         <button onClick={upgrade} disabled={upgrading} className="flex items-center justify-center gap-1 px-3 py-2 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60">
                             {upgrading ? <Loader size={14} className="animate-spin" /> : <RefreshCw size={14} />} Nâng cấp bằng AI
                         </button>
+                        <button onClick={() => { setInstruction(UPGRADE_PRESET); }} disabled={upgrading} title="Điền sẵn yêu cầu: an toàn nhất, chống chung chung, chống lặp, giữ chân tối đa" className="flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-primary/10 text-primary text-sm font-semibold disabled:opacity-60">
+                            Mẫu "an toàn & cuốn hút nhất"
+                        </button>
                     </div>
                     <div className="grid md:grid-cols-3 gap-3 text-sm">
                         <label className="space-y-1"><span className="font-semibold">Công thức tiêu đề</span><textarea value={titleP} onChange={e => setTitleP(e.target.value)} rows={6} className={`${inputCls} text-xs`} /></label>
@@ -304,7 +320,7 @@ const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: T
                         <label className="space-y-1"><span className="font-semibold">Mô tả, tags, hashtag</span><textarea value={packP} onChange={e => setPackP(e.target.value)} rows={6} className={`${inputCls} text-xs`} /></label>
                     </div>
                     <div className="text-sm"><h4 className="font-semibold">Khung kịch bản</h4><ul className="text-xs space-y-0.5">{engine.prompts.outlineTemplate.map((o, i) => <li key={i}><b>{o.sharePct}%</b> {o.part} — {o.purpose}</li>)}</ul></div>
-                    <p className="text-xs text-gray-500">Dù prompt viết thế nào, app luôn tự làm sạch kịch bản cho tool đọc giọng: số đổi thành chữ, bỏ mọi ghi chú, nhãn, ký hiệu, mỗi câu một dòng.</p>
+                    <p className="text-xs text-gray-500">Dù prompt viết thế nào, app luôn tự áp dụng: quy tắc chống chung chung, chống lặp, an toàn nội dung; kiểm tra chất lượng từng chương (câu lặp, sáo ngữ, câu thiếu chi tiết) và tự viết lại chương kém; làm sạch kịch bản cho tool đọc giọng (số thành chữ, bỏ ghi chú, mỗi câu một dòng).</p>
                 </div>
             ) : (
                 <div className={`${card} space-y-3`}>
@@ -464,7 +480,9 @@ const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; setEngi
                         {draft.chapters.map((c, i) => (
                             <div key={i} className="rounded-lg border border-gray-200 dark:border-gray-700">
                                 <div className="flex items-center justify-between gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-800/60 rounded-t-lg">
-                                    <div className="text-sm font-semibold">{i + 1}. {c.title} <span className="text-xs text-gray-500 font-normal">{countWords(c.text)}/{c.targetWords} chữ</span></div>
+                                    <div className="text-sm font-semibold">{i + 1}. {c.title} <span className="text-xs text-gray-500 font-normal">{countWords(c.text)}/{c.targetWords} chữ</span>
+                                        {c.text && (() => { const q = analyseChapter(c.text, draft.chapters.slice(0, i).map(x => x.text), engine?.language || 'vi'); return <span title={`Câu lặp: ${q.repeatedSentences.length} · sáo ngữ: ${q.cliches.reduce((a, x) => a + x.count, 0)} · câu thiếu chi tiết: ${Math.round(q.vagueRatio * 100)}%`} className={`ml-2 text-[11px] px-1.5 py-0.5 rounded ${q.score >= 85 ? 'bg-green-500/15 text-green-700 dark:text-green-300' : q.score >= 70 ? 'bg-yellow-500/15 text-yellow-700' : 'bg-red-500/15 text-red-600'}`}>chất lượng {q.score}</span>; })()}
+                                    </div>
                                     {c.text && !running && <button onClick={() => rewriteChapter(i)} className="text-xs text-primary flex items-center gap-1"><RefreshCw size={12} /> Viết lại</button>}
                                 </div>
                                 <div className="p-3 text-sm whitespace-pre-wrap leading-relaxed">{c.text || <span className="text-gray-400">{c.goal}</span>}</div>

@@ -934,7 +934,8 @@ const App: React.FC = () => {
                         />
                     )}
 
-                    {activeView === 'niche' && (
+                    {/* kept mounted so work in progress (pasted transcripts, running queue…) survives switching views */}
+                    <div className={activeView === 'niche' ? '' : 'hidden'}>
                         <NicheHunter
                             user={user}
                             channels={channels}
@@ -956,7 +957,7 @@ const App: React.FC = () => {
                             onIdeaDone={handleIdeaDone}
                             onSaveProjectDirect={handleSaveProjectDirect}
                         />
-                    )}
+                    </div>
 
                     {activeView === 'automation' && (
                         <AutomationEngine
