@@ -362,6 +362,13 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
              prompt += `\n\n[LỆNH GIỚI HẠN TUYỆT ĐỐI]: Kịch bản này có thể rất dài, nhưng bạn CHỈ ĐƯỢC PHÉP TẠO CHÍNH XÁC ${context['TARGET_VIDEO_IMAGE_COUNT']} HÌNH ẢNH. Hãy chọn lọc ra đúng ${context['TARGET_VIDEO_IMAGE_COUNT']} cảnh quan trọng và đắt giá nhất. KHÔNG ĐƯỢC VƯỢT QUÁ HOẶC THẤP HƠN CON SỐ NÀY DƯỚI MỌI HÌNH THỨC!`;
         }
 
+        // English channel → force English output (the shared 8-step prompts are written in Vietnamese)
+        const isEnglishChannel = !!(nicheData?.engines.some(e => e.myChannelId === selectedChannelId && e.language === 'en'))
+            || /ngôn ngữ:\s*tiếng anh|language:\s*english|kênh tiếng anh/i.test(selectedChannel?.dna || '');
+        if (isEnglishChannel) {
+            prompt = `>>> OUTPUT LANGUAGE: ENGLISH ONLY (this is a US/international channel). The instructions may be in Vietnamese, but write everything you output in natural American English. <<<\n\n${prompt}\n\n>>> REMINDER: ENGLISH ONLY. <<<`;
+        }
+
         // Global Anti-Pause Rule: Đảm bảo AI chạy automation không bao giờ dừng lại hỏi người dùng
         prompt += `\n\n[QUY TẮC BẮT BUỘC CỦA HỆ THỐNG TỰ ĐỘNG HÓA]: \n1. TUYỆT ĐỐI KHÔNG chia nhỏ câu trả lời. PHẢI xuất TOÀN BỘ nội dung hoàn chỉnh trong MỘT LẦN duy nhất.\n2. KHÔNG BAO GIỜ được dừng lại hỏi người dùng bất kỳ câu hỏi nào (ví dụ: "gõ 1 để tiếp tục", "bạn muốn bao nhiêu hình", "bạn đã sẵn sàng chưa?", v.v.).\n3. Nếu Yêu cầu bị thiếu thông tin hoặc thông số (ví dụ: số lượng, định dạng), bạn PHẢI TỰ ĐỘNG ĐƯA RA QUYẾT ĐỊNH hợp lý nhất và thực hiện ngay lập tức mà KHÔNG ĐƯỢC HỎI LẠI.`;
 

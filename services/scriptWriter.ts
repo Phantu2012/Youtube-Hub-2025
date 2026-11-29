@@ -81,10 +81,24 @@ E. ĐỊNH DẠNG CHO GIỌNG ĐỌC (TTS)
 
 const fill = (tpl: string, title: string) => (tpl || '').replace(/\{\{\s*TITLE\s*\}\}/g, title);
 
+/** Hard output-language rule, put at the very top and bottom of every prompt (instructions may be written in Vietnamese). */
+export const langRule = (lang: 'vi' | 'en') => lang === 'en'
+    ? '>>> OUTPUT LANGUAGE: ENGLISH ONLY. The instructions below may be written in Vietnamese, but EVERYTHING you output (narration, chapter titles, key points, titles, description, tags, hashtags, comments) must be in natural, fluent American English. Never output Vietnamese. <<<'
+    : '>>> NGÔN NGỮ ĐẦU RA: TIẾNG VIỆT. Mọi nội dung xuất ra phải bằng tiếng Việt tự nhiên (trừ phần tags/hashtag tiếng Anh khi được yêu cầu). <<<';
+
+const VI_MARKS = /[ăâđêôơưạảãàáằắẳẵặầấẩẫậẹẻẽèéềếểễệịỉĩìíọỏõòóồốổỗộờớởỡợụủũùúừứửữựỵỷỹỳý]/gi;
+/** True when a text that should be English is mostly Vietnamese. */
+export const wrongLanguage = (text: string, lang: 'vi' | 'en') => {
+    const letters = (text.match(/\p{L}/gu) || []).length || 1;
+    const vi = (text.match(VI_MARKS) || []).length / letters;
+    return lang === 'en' ? vi > 0.08 : vi < 0.01 && letters > 200;
+};
+
 // ---- stage 1: research ----
 export const researchTopic = async (title: string, brief: string | undefined, engine: ScriptEngine, ai: AI): Promise<{ text: string; grounded: boolean }> => {
     const useGemini = !!ai.apiKeys.gemini;
-    const prompt = `Bạn là nhà nghiên cứu cho kênh YouTube "${engine.myChannelName}". Hãy nghiên cứu thật kỹ đề tài video: "${title}".
+    const prompt = `${langRule(engine.language)}
+Bạn là nhà nghiên cứu cho kênh YouTube "${engine.myChannelName}". Hãy nghiên cứu thật kỹ đề tài video: "${title}".
 ${brief ? `Định hướng: ${brief}\n` : ''}Viết báo cáo tư liệu 2000-3000 chữ bằng ${engine.language === 'vi' ? 'tiếng Việt' : 'tiếng Anh'}, gồm các phần:
 1. BỐI CẢNH và DÒNG THỜI GIAN chính xác (ngày, tháng, năm, địa điểm).
 2. NHÂN VẬT: ai, vai trò, động cơ, những quyết định then chốt, lời nói được ghi chép (có nguồn).
@@ -107,7 +121,9 @@ Không bịa đặt; chi tiết nào không chắc chắn thì ghi "(chưa kiể
 // ---- stage 2: outline ----
 export const outlineScript = async (title: string, brief: string | undefined, research: string, engine: ScriptEngine, targetMinutes: number, ai: AI): Promise<{ hook: string; chapters: ScriptChapter[] }> => {
     const words = targetMinutes * WORDS_PER_MINUTE;
-    const prompt = `${fill(engine.prompts.masterPrompt, title)}
+    const prompt = `${langRule(engine.language)}
+
+${fill(engine.prompts.masterPrompt, title)}
 
 ---
 NHIỆM VỤ LÚC NÀY: lập DÀN Ý cho video "${title}" dài ${targetMinutes} phút (~${words} chữ).
@@ -121,7 +137,8 @@ Bắt buộc cho từng chương:
 TƯ LIỆU:
 ${research.slice(0, 20000)}
 
-Chỉ trả về JSON: {"hook":"ý tưởng hook 30 giây đầu","chapters":[{"title":"","goal":"","keyPoints":[""],"words":800}]}`;
+Chỉ trả về JSON: {"hook":"ý tưởng hook 30 giây đầu","chapters":[{"title":"","goal":"","keyPoints":[""],"words":800}]}
+${langRule(engine.language)}`;
     const j = parseJsonLoose(await callAI(ai.provider, ai.model, keyOf(ai), prompt, [], { maxTokens: 6000 }));
     let chapters: ScriptChapter[] = (Array.isArray(j.chapters) ? j.chapters : []).map((c: any) => ({
         title: str(c?.title), goal: str(c?.goal), keyPoints: arr(c?.keyPoints), targetWords: Math.max(150, Number(c?.words) || 0), text: '',
@@ -137,7 +154,9 @@ export const writeChapter = async (draft: ScriptDraft, index: number, engine: Sc
     const ch = draft.chapters[index];
     const prev = index > 0 ? draft.chapters[index - 1].text : '';
     const isFirst = index === 0, isLast = index === draft.chapters.length - 1;
-    const base = `${fill(engine.prompts.masterPrompt, draft.title)}
+    const base = `${langRule(engine.language)}
+
+${fill(engine.prompts.masterPrompt, draft.title)}
 
 ${SYSTEM_WRITING_RULES(engine.language)}
 
@@ -155,8 +174,13 @@ Mục tiêu: ${ch.goal}
 ${isFirst ? 'Đây là chương mở đầu: bắt đầu NGAY bằng hook 30 giây cực mạnh, không chào hỏi dài dòng.' : 'Không chào lại, không tóm tắt lại chương trước.'}
 ${isLast ? 'Đây là chương cuối: cao trào – kết lắng đọng, bài học, kêu gọi đăng ký tự nhiên, gợi mở video tiếp theo.' : 'Kết chương bằng một câu móc nối khiến người xem phải xem tiếp.'}
 ${extraNote ? `Yêu cầu sửa: ${extraNote}` : ''}
-Chỉ xuất lời thoại của chương này.`;
+Chỉ xuất lời thoại của chương này.
+${langRule(engine.language)}`;
     let text = (await callAI(ai.provider, ai.model, keyOf(ai), base, [], { json: false, maxTokens: 16000 })).trim();
+    if (wrongLanguage(text, engine.language)) {
+        // the model drifted into the wrong language: ask again, explicitly
+        text = (await callAI(ai.provider, ai.model, keyOf(ai), `${base}\n\nYOUR PREVIOUS ANSWER WAS IN THE WRONG LANGUAGE. ${langRule(engine.language)} Rewrite the whole chapter now.`, [], { json: false, maxTokens: 16000 })).trim();
+    }
     // one top-up if the model stopped far too short
     if (countWords(text) < ch.targetWords * 0.7) {
         const more = await callAI(ai.provider, ai.model, keyOf(ai), `${base}\n\nPHẦN ĐÃ VIẾT (quá ngắn, cần viết TIẾP thêm khoảng ${ch.targetWords - countWords(text)} chữ, nối liền mạch, không lặp):\n${text.slice(-3000)}`, [], { json: false, maxTokens: 12000 });
@@ -203,7 +227,8 @@ TƯ LIỆU THAM CHIẾU:
 ${draft.research.slice(0, 8000)}
 KỊCH BẢN:
 ${full.slice(0, 90000)}
-Chỉ trả về JSON: {"issues":["Chương 2: ..."]}`;
+Chỉ trả về JSON: {"issues":["Chương 2: ..."]}
+(Ghi chú rà soát viết bằng tiếng Việt cho chủ kênh đọc.)`;
     const j = parseJsonLoose(await callAI(ai.provider, ai.model, keyOf(ai), prompt, [], { maxTokens: 4000 }));
     return arr(j.issues);
 };
@@ -213,7 +238,8 @@ export const packageScript = async (draft: ScriptDraft, engine: ScriptEngine, ai
     const words = draft.chapters.reduce((s, c) => s + countWords(c.text), 0);
     let minute = 0;
     const chapterTimes = draft.chapters.map(c => { const at = minute; minute += countWords(c.text) / WORDS_PER_MINUTE; return `${String(Math.floor(at)).padStart(2, '0')}:00 ${c.title}`; });
-    const prompt = `Bạn là chuyên gia đóng gói YouTube cho kênh "${engine.myChannelName}".
+    const prompt = `${langRule(engine.language)}
+Bạn là chuyên gia đóng gói YouTube cho kênh "${engine.myChannelName}".
 CÔNG THỨC TIÊU ĐỀ: ${fill(engine.prompts.titlePrompt, draft.title)}
 CÔNG THỨC THUMBNAIL: ${engine.prompts.thumbnailPrompt}
 QUY TẮC MÔ TẢ/TAGS/HASHTAG: ${engine.prompts.packagePrompt}
@@ -231,7 +257,8 @@ Yêu cầu:
 - hashtags: 3-5 (trộn ${engine.language === 'vi' ? 'tiếng Việt không dấu và tiếng Anh' : 'English'}).
 - tags: 20-30 tags (~30% tiếng Anh nếu kênh tiếng Việt).
 - pinnedComment: bình luận ghim gợi thảo luận.
-Chỉ trả về JSON: {"titles":[{"title":"","why":""}],"bestTitle":"","thumbLine1":"","thumbLine2":"","thumbnailImagePrompt":"","description":"","hashtags":[""],"tags":[""],"pinnedComment":""}`;
+Chỉ trả về JSON: {"titles":[{"title":"","why":""}],"bestTitle":"","thumbLine1":"","thumbLine2":"","thumbnailImagePrompt":"","description":"","hashtags":[""],"tags":[""],"pinnedComment":""}
+${langRule(engine.language)}`;
     const j = parseJsonLoose(await callAI(ai.provider, ai.model, keyOf(ai), prompt, [], { maxTokens: 6000 }));
     const titles = (Array.isArray(j.titles) ? j.titles : []).map((t: any) => typeof t === 'string' ? { title: t, why: '' } : { title: str(t?.title), why: str(t?.why) }).filter((t: any) => t.title).slice(0, 10);
     const hashtags = Array.from(new Set(arr(j.hashtags).map(normalizeHashtag).filter(h => h.length > 2))).slice(0, 5);
