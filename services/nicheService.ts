@@ -1,0 +1,353 @@
+import { AIProvider, ApiKeys } from '../types';
+import { apiGet, bestThumb, parseDuration } from './channelAnalyticsService';
+import { ThumbImage, blobToBase64, callAI, parseJsonLoose } from './aiClient';
+
+// "Săn ngách" – find fast-growing channels in a niche with the official YouTube Data API.
+// Quota (default settings): ~100 units per keyword page + ~2 units per channel analysed.
+
+const DAY = 86400000;
+
+export type DurationFilter = 'any' | 'long' | 'medium' | 'short';
+
+export interface NicheQuery {
+    keywords: string;               // comma separated, max 3 used
+    videoPublishedWithinDays: number;
+    regionCode?: string;            // e.g. VN, US
+    relevanceLanguage?: string;     // e.g. vi, en
+    videoDuration: DurationFilter;
+    pagesPerKeyword: 1 | 2;
+    maxChannels: number;            // analyse at most N channels (2 units each)
+}
+
+export interface NicheVideo {
+    id: string;
+    title: string;
+    thumbnailUrl: string;
+    publishedAt: string;
+    durationSec: number;
+    views: number;
+    likes: number;
+    comments: number;
+}
+
+export type MonetizationSignal = 'likely' | 'possible' | 'unlikely' | 'unknown';
+export type FacelessGuess = 'yes' | 'no' | 'unknown';
+
+export interface NicheChannel {
+    id: string;
+    title: string;
+    handle?: string;
+    avatarUrl?: string;
+    country?: string;
+    publishedAt: string;
+    ageDays: number;
+    subs: number;
+    hiddenSubs: boolean;
+    totalViews: number;
+    videoCount: number;
+    uploadsPlaylistId?: string;
+    recentVideos: NicheVideo[];
+    medianViews: number;
+    bestViews: number;
+    viewsPerSub: number;
+    uploadsPerWeek: number;
+    shortsShare: number;            // 0..1 among recent videos
+    avgDurationSec: number;
+    monetization: MonetizationSignal;
+    opportunityScore: number;       // 0..100
+    nicheTags: string[];
+    matchedVideoIds: string[];
+    faceless?: FacelessGuess;
+    fetchedAt: string;
+}
+
+export interface NicheFilters {
+    maxChannelAgeDays: number;      // 0 = any
+    minMedianViews: number;
+    minViewsPerSub: number;
+    minSubs: number;
+    maxSubs: number;                // 0 = any
+    maxVideos: number;              // 0 = any
+    format: 'any' | 'long' | 'shorts';
+    monetization: 'any' | 'likely' | 'possible+';
+    facelessOnly: boolean;
+}
+
+export const DEFAULT_FILTERS: NicheFilters = {
+    maxChannelAgeDays: 90, minMedianViews: 10000, minViewsPerSub: 0, minSubs: 0, maxSubs: 0,
+    maxVideos: 0, format: 'long', monetization: 'any', facelessOnly: false,
+};
+
+export const estimateQuota = (q: NicheQuery) =>
+    Math.min(3, splitKeywords(q.keywords).length || 1) * q.pagesPerKeyword * 100 + Math.ceil(q.maxChannels / 50) + q.maxChannels * 2;
+
+export const splitKeywords = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean).slice(0, 3);
+
+const median = (arr: number[]) => {
+    if (!arr.length) return 0;
+    const s = [...arr].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+const STOP = new Set(('the a an and or of to in on for with from by at is are was were be this that these those how why what who when '
+    + 'video videos full new best top vs part episode ep official live shorts short '
+    + 'và của là có cho với những các một được trong khi không người này đã sẽ đến từ về như thế nào tại vì sao ai gì').split(' '));
+
+const tokenize = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+
+/** Most frequent phrases in titles. Uses 2-word phrases first (Vietnamese words are usually 2 syllables). */
+export const keywordsFromTitles = (titles: string[], take = 5): string[] => {
+    const bi: Record<string, number> = {};
+    const uni: Record<string, number> = {};
+    titles.forEach(t => {
+        const w = tokenize(t);
+        const seenB = new Set<string>(), seenU = new Set<string>();
+        w.forEach((x, i) => {
+            const ok = (y: string) => y && y.length >= 2 && !STOP.has(y) && !/^\d+$/.test(y);
+            if (ok(x) && x.length >= 4 && !seenU.has(x)) { seenU.add(x); uni[x] = (uni[x] || 0) + 1; }
+            const y = w[i + 1];
+            if (ok(x) && y && ok(y)) { const k = `${x} ${y}`; if (!seenB.has(k)) { seenB.add(k); bi[k] = (bi[k] || 0) + 1; } }
+        });
+    });
+    const out: string[] = [];
+    const used = new Set<string>();
+    const push = (k: string) => {
+        const parts = k.split(' ');
+        if (out.length >= take || parts.some(p => used.has(p))) return;
+        out.push(k); parts.forEach(p => used.add(p));
+    };
+    Object.entries(bi).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).forEach(([k]) => push(k));
+    Object.entries(uni).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).forEach(([k]) => push(k));
+    return out;
+};
+
+const topicName = (url: string) => decodeURIComponent(url.split('/').pop() || '').replace(/_/g, ' ').replace(/\s*\(.*\)$/, '');
+
+// ---------- metrics ----------
+
+export const computeChannelMetrics = (base: Omit<NicheChannel, 'medianViews' | 'bestViews' | 'viewsPerSub' | 'uploadsPerWeek' | 'shortsShare' | 'avgDurationSec' | 'monetization' | 'opportunityScore' | 'ageDays'>, now = Date.now()): NicheChannel => {
+    const ageDays = Math.max(1, Math.floor((now - new Date(base.publishedAt).getTime()) / DAY));
+    const vids = base.recentVideos;
+    const matured = vids.filter(v => (now - new Date(v.publishedAt).getTime()) / DAY >= 2);
+    const medianViews = median((matured.length ? matured : vids).slice(0, 10).map(v => v.views));
+    const bestViews = vids.reduce((m, v) => Math.max(m, v.views), 0);
+    const viewsPerSub = base.subs > 0 ? medianViews / base.subs : (medianViews > 0 ? 99 : 0);
+    let uploadsPerWeek = 0;
+    if (vids.length >= 2) {
+        const newest = new Date(vids[0].publishedAt).getTime();
+        const oldest = new Date(vids[vids.length - 1].publishedAt).getTime();
+        const weeks = Math.max(1, (newest - oldest) / (7 * DAY));
+        uploadsPerWeek = (vids.length - 1) / weeks;
+    }
+    const shorts = vids.filter(v => v.durationSec > 0 && v.durationSec <= 180).length;
+    const shortsShare = vids.length ? shorts / vids.length : 0;
+    const longVids = vids.filter(v => v.durationSec > 180);
+    const avgDurationSec = longVids.length ? longVids.reduce((s, v) => s + v.durationSec, 0) / longVids.length : 0;
+
+    // Monetization signal (YouTube does not publish this; rough estimate of the YPP thresholds)
+    let monetization: MonetizationSignal = 'unknown';
+    if (!base.hiddenSubs) {
+        const yearViews = ageDays <= 365 ? base.totalViews : base.totalViews * (365 / ageDays);
+        const estWatchHours = yearViews * (1 - shortsShare) * (avgDurationSec || 600) * 0.3 / 3600; // ~30% average view duration
+        const estShortsViews90d = yearViews * shortsShare * Math.min(1, 90 / Math.min(ageDays, 365));
+        const meets = base.subs >= 1000 && (estWatchHours >= 4000 || estShortsViews90d >= 10_000_000);
+        const close = base.subs >= 700 && (estWatchHours >= 2500 || estShortsViews90d >= 6_000_000);
+        monetization = meets && base.subs >= 1500 && estWatchHours >= 6000 ? 'likely' : meets ? 'possible' : close ? 'possible' : 'unlikely';
+    }
+
+    const age = ageDays <= 90 ? 1 : ageDays <= 180 ? 0.7 : ageDays <= 365 ? 0.4 : 0.15;
+    const perf = Math.min(1, Math.log10(Math.max(1, medianViews)) / 6);
+    const eff = Math.min(1, viewsPerSub / 5);
+    const few = base.videoCount <= 30 ? 1 : base.videoCount <= 100 ? 0.6 : 0.3;
+    const opportunityScore = Math.round(100 * (0.3 * age + 0.35 * perf + 0.2 * eff + 0.15 * few));
+
+    return { ...base, ageDays, medianViews, bestViews, viewsPerSub, uploadsPerWeek, shortsShare, avgDurationSec, monetization, opportunityScore };
+};
+
+export const applyFilters = (list: NicheChannel[], f: NicheFilters): NicheChannel[] => list.filter(c =>
+    (!f.maxChannelAgeDays || c.ageDays <= f.maxChannelAgeDays) &&
+    c.medianViews >= (f.minMedianViews || 0) &&
+    c.viewsPerSub >= (f.minViewsPerSub || 0) &&
+    c.subs >= (f.minSubs || 0) &&
+    (!f.maxSubs || c.subs <= f.maxSubs) &&
+    (!f.maxVideos || c.videoCount <= f.maxVideos) &&
+    (f.format === 'any' || (f.format === 'shorts' ? c.shortsShare >= 0.6 : c.shortsShare < 0.4)) &&
+    (f.monetization === 'any' || (f.monetization === 'likely' ? c.monetization === 'likely' : c.monetization === 'likely' || c.monetization === 'possible')) &&
+    (!f.facelessOnly || c.faceless === 'yes'));
+
+// ---------- YouTube API ----------
+
+const fetchRecentUploads = async (playlistId: string | undefined, apiKey: string, max = 15): Promise<NicheVideo[]> => {
+    if (!playlistId) return [];
+    const pl = await apiGet('playlistItems', { part: 'contentDetails', playlistId, maxResults: String(max) }, apiKey).catch(() => ({ items: [] }));
+    const ids: string[] = (pl.items || []).map((i: any) => i.contentDetails?.videoId).filter(Boolean);
+    if (!ids.length) return [];
+    const vids = await apiGet('videos', { part: 'snippet,statistics,contentDetails', id: ids.join(',') }, apiKey);
+    return (vids.items || []).map((v: any): NicheVideo => ({
+        id: v.id,
+        title: v.snippet?.title || '',
+        thumbnailUrl: v.snippet?.thumbnails?.medium?.url || bestThumb(v.snippet?.thumbnails),
+        publishedAt: v.snippet?.publishedAt || '',
+        durationSec: parseDuration(v.contentDetails?.duration || ''),
+        views: parseInt(v.statistics?.viewCount || '0', 10),
+        likes: parseInt(v.statistics?.likeCount || '0', 10),
+        comments: parseInt(v.statistics?.commentCount || '0', 10),
+    })).sort((a: NicheVideo, b: NicheVideo) => b.publishedAt.localeCompare(a.publishedAt));
+};
+
+/** Loads channel details + recent uploads and computes metrics. */
+export const analyseChannels = async (channelIds: string[], apiKey: string, matched: Record<string, string[]> = {}, onProgress?: (msg: string) => void): Promise<NicheChannel[]> => {
+    const out: NicheChannel[] = [];
+    for (let i = 0; i < channelIds.length; i += 50) {
+        const batch = channelIds.slice(i, i + 50);
+        const data = await apiGet('channels', { part: 'snippet,statistics,contentDetails,topicDetails', id: batch.join(','), maxResults: '50' }, apiKey);
+        const items: any[] = data.items || [];
+        let n = 0;
+        for (const it of items) {
+            n++;
+            onProgress?.(`Đang phân tích kênh ${i + n}/${channelIds.length}…`);
+            const recentVideos = await fetchRecentUploads(it.contentDetails?.relatedPlaylists?.uploads, apiKey);
+            const topics = (it.topicDetails?.topicCategories || []).map(topicName).filter((x: string) => x && x !== 'Society' && x !== 'Lifestyle (sociology)');
+            const base = {
+                id: it.id,
+                title: it.snippet?.title || '',
+                handle: it.snippet?.customUrl,
+                avatarUrl: it.snippet?.thumbnails?.default?.url || bestThumb(it.snippet?.thumbnails),
+                country: it.snippet?.country,
+                publishedAt: it.snippet?.publishedAt || new Date().toISOString(),
+                subs: parseInt(it.statistics?.subscriberCount || '0', 10),
+                hiddenSubs: !!it.statistics?.hiddenSubscriberCount,
+                totalViews: parseInt(it.statistics?.viewCount || '0', 10),
+                videoCount: parseInt(it.statistics?.videoCount || '0', 10),
+                uploadsPlaylistId: it.contentDetails?.relatedPlaylists?.uploads,
+                recentVideos,
+                nicheTags: Array.from(new Set([...topics.slice(0, 3), ...keywordsFromTitles(recentVideos.map(v => v.title), 3)])).slice(0, 6),
+                matchedVideoIds: matched[it.id] || [],
+                fetchedAt: new Date().toISOString(),
+            };
+            out.push(computeChannelMetrics(base));
+        }
+    }
+    return out;
+};
+
+export const searchNiche = async (q: NicheQuery, apiKey: string, onProgress?: (msg: string) => void, excludeIds: string[] = []): Promise<NicheChannel[]> => {
+    if (!apiKey) throw new Error('Chưa có YouTube API key. Vào Cài đặt để nhập.');
+    const keywords = splitKeywords(q.keywords);
+    if (!keywords.length) throw new Error('Nhập ít nhất 1 từ khóa ngách.');
+    const publishedAfter = new Date(Date.now() - q.videoPublishedWithinDays * DAY).toISOString();
+    const counts: Record<string, number> = {};
+    const matched: Record<string, string[]> = {};
+
+    for (const kw of keywords) {
+        let pageToken = '';
+        for (let page = 0; page < q.pagesPerKeyword; page++) {
+            onProgress?.(`Đang tìm video "${kw}"${q.pagesPerKeyword > 1 ? ` (trang ${page + 1})` : ''}…`);
+            const params: Record<string, string> = { part: 'snippet', type: 'video', q: kw, order: 'viewCount', maxResults: '50', publishedAfter };
+            if (q.videoDuration !== 'any') params.videoDuration = q.videoDuration;
+            if (q.regionCode) params.regionCode = q.regionCode;
+            if (q.relevanceLanguage) params.relevanceLanguage = q.relevanceLanguage;
+            if (pageToken) params.pageToken = pageToken;
+            const res = await apiGet('search', params, apiKey);
+            (res.items || []).forEach((it: any) => {
+                const cid = it.snippet?.channelId;
+                if (!cid || excludeIds.includes(cid)) return;
+                counts[cid] = (counts[cid] || 0) + 1;
+                const vid = it.id?.videoId;
+                matched[cid] = matched[cid] || [];
+                if (vid && !matched[cid].includes(vid)) matched[cid].push(vid);
+            });
+            pageToken = res.nextPageToken;
+            if (!pageToken) break;
+        }
+    }
+    const ids = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, q.maxChannels).map(([id]) => id);
+    if (!ids.length) return [];
+    const channels = await analyseChannels(ids, apiKey, matched, onProgress);
+    return channels.sort((a, b) => b.opportunityScore - a.opportunityScore);
+};
+
+/** Builds a search for channels similar to the given one (from its niche tags + title keywords). */
+export const similarQueryFor = (c: NicheChannel, base: NicheQuery): NicheQuery => {
+    const phrases = keywordsFromTitles(c.recentVideos.map(v => v.title), 3);
+    const topic = c.nicheTags.find(t => !phrases.includes(t) && /[A-Z]/.test(t[0] || ''));
+    const kw1 = phrases.slice(0, 2).join(' ') || c.title;
+    const kw2 = [phrases[2] || phrases[0], topic].filter(Boolean).join(' ');
+    return { ...base, keywords: Array.from(new Set([kw1, kw2].filter(Boolean))).join(', '), pagesPerKeyword: 1 };
+};
+
+// ---------- cache (24 h, per browser) ----------
+
+const CACHE_PREFIX = 'ytbhub-niche:';
+const cacheKey = (q: NicheQuery) => CACHE_PREFIX + JSON.stringify(q);
+
+export const readCache = (q: NicheQuery): NicheChannel[] | null => {
+    try {
+        const raw = localStorage.getItem(cacheKey(q));
+        if (!raw) return null;
+        const { at, data } = JSON.parse(raw);
+        if (Date.now() - at > DAY) return null;
+        return data;
+    } catch { return null; }
+};
+
+export const writeCache = (q: NicheQuery, data: NicheChannel[]) => {
+    try {
+        // keep at most 15 cached searches
+        const keys = Object.keys(localStorage).filter(k => k.startsWith(CACHE_PREFIX));
+        if (keys.length > 15) keys.slice(0, keys.length - 15).forEach(k => localStorage.removeItem(k));
+        localStorage.setItem(cacheKey(q), JSON.stringify({ at: Date.now(), data }));
+    } catch { /* quota exceeded – ignore */ }
+};
+
+// ---------- AI: faceless guess ----------
+
+const fetchImage = async (url: string): Promise<{ mime: string; base64: string } | null> => {
+    if (!url) return null;
+    try {
+        const res = await fetch(url, { mode: 'cors' });
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        return { mime: blob.type || 'image/jpeg', base64: await blobToBase64(blob) };
+    } catch { return null; }
+};
+
+/** Asks the AI whether each channel is "faceless" (no presenter on camera). Returns channelId -> guess. */
+export const guessFaceless = async (
+    channels: NicheChannel[],
+    ai: { apiKeys: ApiKeys; provider: AIProvider; model: string },
+    onProgress?: (msg: string) => void,
+): Promise<Record<string, FacelessGuess>> => {
+    const apiKey = (ai.apiKeys as any)[ai.provider];
+    if (!apiKey) throw new Error(`Chưa có API key cho ${ai.provider}.`);
+    const result: Record<string, FacelessGuess> = {};
+    for (let i = 0; i < channels.length; i += 6) {
+        const batch = channels.slice(i, i + 6);
+        onProgress?.(`AI đang xem ảnh kênh ${i + 1}–${i + batch.length}/${channels.length}…`);
+        const images: ThumbImage[] = [];
+        for (const c of batch) {
+            const urls = [c.avatarUrl || '', ...[...c.recentVideos].sort((a, b) => b.views - a.views).slice(0, 2).map(v => v.thumbnailUrl)];
+            for (const [k, u] of urls.entries()) {
+                const img = await fetchImage(u);
+                if (img) images.push({ videoId: c.id, label: `Kênh ${c.id} — ${k === 0 ? 'avatar' : 'thumbnail ' + k}`, ...img });
+            }
+        }
+        const prompt = `Bạn phân loại kênh YouTube "ẩn mặt" (faceless: không có người dẫn lộ mặt thật trên video; dùng hình minh họa, footage, AI, chữ, bản đồ…).
+Danh sách kênh:
+${batch.map(c => `- ${c.id}: "${c.title}" | tiêu đề gần đây: ${c.recentVideos.slice(0, 4).map(v => v.title).join(' / ')}`).join('\n')}
+Mỗi ảnh đính kèm có nhãn cho biết thuộc kênh nào. Một khuôn mặt người nổi tiếng/chính trị gia trong thumbnail KHÔNG có nghĩa là kênh có người dẫn.
+Chỉ trả về JSON: {"results":[{"id":"<channelId>","faceless":"yes"|"no"|"unknown"}]}`;
+        try {
+            const text = await callAI(ai.provider, ai.model, apiKey, prompt, images);
+            const parsed = parseJsonLoose(text);
+            (parsed.results || []).forEach((r: any) => {
+                if (r?.id && ['yes', 'no', 'unknown'].includes(r.faceless)) result[r.id] = r.faceless;
+            });
+        } catch (e) {
+            console.error('faceless guess failed', e);
+            batch.forEach(c => { if (!result[c.id]) result[c.id] = 'unknown'; });
+        }
+    }
+    return result;
+};

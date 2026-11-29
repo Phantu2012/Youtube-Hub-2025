@@ -9,6 +9,7 @@ const viData = {
     "title": "Trung tâm Video YouTube",
     "projects": "Dự án",
     "channels": "Dashboard kênh",
+    "niche": "Săn ngách",
     "automation": "Tự động hóa",
     "calendar": "Lịch",
     "admin": "Quản trị",

@@ -1,33 +1,10 @@
-import { GoogleGenAI } from '@google/genai';
 import { AIProvider, ApiKeys, Channel, ChannelExpertReview, ChannelVideo, ExpertReviewReport } from '../types';
 import { computeMetrics, isShort } from './channelHealth';
+import { ThumbImage, fetchThumb, callAI } from './aiClient';
 
 // AI "YouTube expert" review of a channel: reads titles + stats and looks at real thumbnails.
 
 const DAY = 86400000;
-
-interface ThumbImage { videoId: string; label: string; mime: string; base64: string }
-
-const blobToBase64 = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(',')[1] || '');
-    r.onerror = reject;
-    r.readAsDataURL(blob);
-});
-
-const fetchThumb = async (v: ChannelVideo): Promise<{ mime: string; base64: string } | null> => {
-    const urls = [`https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, v.thumbnailUrl].filter(Boolean);
-    for (const url of urls) {
-        try {
-            const res = await fetch(url, { mode: 'cors' });
-            if (!res.ok) continue;
-            const blob = await res.blob();
-            if (!blob.size) continue;
-            return { mime: blob.type || 'image/jpeg', base64: await blobToBase64(blob) };
-        } catch { /* CORS or network — try next */ }
-    }
-    return null;
-};
 
 const pickThumbVideos = (videos: ChannelVideo[]) => {
     const matured = videos.filter(v => (Date.now() - new Date(v.publishedAt).getTime()) / DAY >= 3);
@@ -106,58 +83,6 @@ export const parseReport = (text: string): ExpertReviewReport => {
         topics: { doubleDown: arr(r.topics?.doubleDown), stop: arr(r.topics?.stop), newIdeas: arr(r.topics?.newIdeas) },
         actionPlan: arr(r.actionPlan),
     };
-};
-
-const callAI = async (provider: AIProvider, model: string, apiKey: string, prompt: string, thumbs: ThumbImage[]): Promise<string> => {
-    if (provider === 'gemini') {
-        const ai = new GoogleGenAI({ apiKey });
-        const parts: any[] = [{ text: prompt }];
-        thumbs.forEach((t, i) => {
-            parts.push({ text: `Ảnh ${i + 1}: ${t.label}` });
-            parts.push({ inlineData: { mimeType: t.mime, data: t.base64 } });
-        });
-        const res = await ai.models.generateContent({
-            model: model && model !== 'default' ? model : 'gemini-2.5-flash',
-            contents: [{ role: 'user', parts }],
-            config: { responseMimeType: 'application/json' },
-        });
-        return res.text || '';
-    }
-    if (provider === 'openai') {
-        const content: any[] = [{ type: 'text', text: prompt }];
-        thumbs.forEach((t, i) => {
-            content.push({ type: 'text', text: `Ảnh ${i + 1}: ${t.label}` });
-            content.push({ type: 'image_url', image_url: { url: `data:${t.mime};base64,${t.base64}`, detail: 'low' } });
-        });
-        const res = await fetch('https://api.openai.com/v1/chat/completions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify({ model: model && model !== 'default' ? model : 'gpt-4o', messages: [{ role: 'user', content }], response_format: { type: 'json_object' } }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(`OpenAI: ${data?.error?.message || res.status}`);
-        return data.choices?.[0]?.message?.content || '';
-    }
-    // Claude
-    const content: any[] = [];
-    thumbs.forEach((t, i) => {
-        content.push({ type: 'text', text: `Ảnh ${i + 1}: ${t.label}` });
-        content.push({ type: 'image', source: { type: 'base64', media_type: t.mime, data: t.base64 } });
-    });
-    content.push({ type: 'text', text: prompt });
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-            'x-api-key': apiKey,
-            'anthropic-version': '2023-06-01',
-            'anthropic-dangerous-direct-browser-access': 'true',
-            'content-type': 'application/json',
-        },
-        body: JSON.stringify({ model: model && model !== 'default' ? model : 'claude-3-5-sonnet-20241022', max_tokens: 8000, messages: [{ role: 'user', content }] }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(`Claude: ${data?.error?.message || res.status}`);
-    return data.content?.map((c: any) => c.text || '').join('') || '';
 };
 
 /** Turns raw provider errors (often JSON blobs) into a short Vietnamese explanation with the fix. */

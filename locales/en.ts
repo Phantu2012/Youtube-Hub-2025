@@ -9,6 +9,7 @@ const enData = {
     "title": "YouTube Video Hub",
     "projects": "Projects",
     "channels": "Channels",
+    "niche": "Niche finder",
     "automation": "Automation",
     "calendar": "Calendar",
     "admin": "Admin",

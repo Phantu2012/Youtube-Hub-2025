@@ -12,7 +12,7 @@ export interface ChannelRefreshResult {
     fetchedAt: string;
 }
 
-const apiGet = async (path: string, params: Record<string, string>, apiKey: string) => {
+export const apiGet = async (path: string, params: Record<string, string>, apiKey: string) => {
     const qs = new URLSearchParams({ ...params, key: apiKey }).toString();
     const res = await fetch(`${API}/${path}?${qs}`);
     const data = await res.json().catch(() => ({}));
@@ -56,14 +56,14 @@ export const parseChannelUrl = (raw: string): Identifier | null => {
     return null;
 };
 
-const parseDuration = (iso: string): number => {
+export const parseDuration = (iso: string): number => {
     const m = iso?.match(/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
     if (!m) return 0;
     const [, d, h, mi, s] = m.map(x => parseInt(x || '0', 10));
     return d * 86400 + h * 3600 + mi * 60 + s;
 };
 
-const bestThumb = (t: any): string =>
+export const bestThumb = (t: any): string =>
     t?.maxres?.url || t?.high?.url || t?.medium?.url || t?.default?.url || '';
 
 const channelPart = 'snippet,statistics,contentDetails,brandingSettings';

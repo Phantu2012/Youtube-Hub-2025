@@ -1,7 +1,10 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { auth, db, googleProvider, firebase } from './firebase';
-import { User, Channel, Project, ApiKeys, AIProvider, AIModel, ToastMessage, AutomationStep, Idea, Dream100Video, Role, ProjectStatus } from './types';
+import { User, Channel, Project, ApiKeys, AIProvider, AIModel, ToastMessage, AutomationStep, Idea, IdeaStatus, Dream100Video, Dream100VideoStatus, Role, ProjectStatus } from './types';
+import { NicheHunter } from './components/niche/NicheHunter';
+import { useNicheData } from './components/niche/useWatchlist';
+import { fetchFullVideoDetailsForDream100 } from './services/youtubeService';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
 import { PendingApprovalScreen } from './components/PendingApprovalScreen';
@@ -66,7 +69,7 @@ const App: React.FC = () => {
     const [dbError, setDbError] = useState(false);
     
     // View State
-    const [activeView, setActiveView] = useState<'projects' | 'channels' | 'automation' | 'calendar' | 'admin'>('projects');
+    const [activeView, setActiveView] = useState<'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'admin'>('projects');
     const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('theme') as 'light' | 'dark') || 'light');
     
     // --- Data State (Split for Safety) ---
@@ -710,6 +713,39 @@ const App: React.FC = () => {
         [channels, user, ownProjectIds, t],
     );
 
+    const nicheData = useNicheData(user?.uid, apiKeys.youtube || '');
+
+    const handleNicheAddToDream100 = async (channel: Channel, videoUrl: string) => {
+        if (!getPermissionsForChannel(channel.id).includes('manage_channel_settings')) throw new Error('Bạn không có quyền sửa Dream 100 của kênh này.');
+        const details = await fetchFullVideoDetailsForDream100(videoUrl, apiKeys.youtube || '');
+        if (!details) throw new Error('Không đọc được video.');
+        const ref = db.collection('users').doc(channel.ownerId).collection('channels').doc(channel.id);
+        const snap = await ref.get();
+        const current: Dream100Video[] = (snap.data()?.dream100Videos as Dream100Video[]) || [];
+        if (current.some(v => v.id === details.id)) return;
+        await ref.update({ dream100Videos: cleanUndefined([...current, { ...details, status: Dream100VideoStatus.Pending }]) });
+    };
+
+    const handleNicheAddIdeas = async (channel: Channel, newIdeas: { title: string; content: string }[]) => {
+        if (!getPermissionsForChannel(channel.id).includes('manage_channel_settings')) throw new Error('Bạn không có quyền sửa Kho ý tưởng của kênh này.');
+        const ref = db.collection('users').doc(channel.ownerId).collection('channels').doc(channel.id);
+        const snap = await ref.get();
+        const current: Idea[] = (snap.data()?.ideas as Idea[]) || [];
+        const stamp = Date.now();
+        const added: Idea[] = newIdeas
+            .filter(n => !current.some(c => c.title.trim().toLowerCase() === n.title.trim().toLowerCase()))
+            .map((n, i) => ({ id: `idea-${stamp}-${i}`, title: n.title, content: n.content, status: IdeaStatus.NotStarted }));
+        await ref.update({ ideas: [...current, ...added] });
+    };
+
+    const handleNicheAppendDna = async (channel: Channel, text: string) => {
+        if (channel.ownerId !== user?.uid) throw new Error('Chỉ chủ kênh mới sửa được DNA kênh.');
+        const ref = db.collection('users').doc(channel.ownerId).collection('channels').doc(channel.id);
+        const snap = await ref.get();
+        const dna = String(snap.data()?.dna || '');
+        await ref.update({ dna: `${dna.trim()}\n\n${text}`.trim() });
+    };
+
     // Render Logic
     if (authLoading) {
         return <div className="min-h-screen flex justify-center items-center bg-light-bg dark:bg-dark-bg"><Loader className="animate-spin text-primary" size={48}/></div>;
@@ -757,6 +793,7 @@ const App: React.FC = () => {
                     onLogout={handleLogout}
                     activeView={activeView}
                     setActiveView={setActiveView}
+                    nicheAlerts={nicheData.unseen}
                 />
                 
                 <main className="flex-1 overflow-auto p-4 md:p-8">
@@ -819,6 +856,23 @@ const App: React.FC = () => {
                             selectedModel={selectedModel}
                             onOpenSettings={() => setIsSettingsOpen(true)}
                             showToast={showToast}
+                        />
+                    )}
+
+                    {activeView === 'niche' && (
+                        <NicheHunter
+                            user={user}
+                            channels={channels}
+                            data={nicheData}
+                            apiKeys={apiKeys}
+                            selectedProvider={selectedProvider}
+                            selectedModel={selectedModel}
+                            onOpenSettings={() => setIsSettingsOpen(true)}
+                            showToast={showToast}
+                            canManageChannel={(id) => getPermissionsForChannel(id).includes('manage_channel_settings')}
+                            onAddToDream100={handleNicheAddToDream100}
+                            onAddIdeas={handleNicheAddIdeas}
+                            onAppendDna={handleNicheAppendDna}
                         />
                     )}
 

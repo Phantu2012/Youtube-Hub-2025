@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard, BarChart3 } from 'lucide-react';
+import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard, BarChart3, Radar } from 'lucide-react';
 import { User } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 
@@ -10,19 +10,21 @@ interface HeaderProps {
     toggleTheme: () => void;
     onOpenSettings: () => void;
     onLogout: () => void;
-    activeView: 'projects' | 'channels' | 'automation' | 'calendar' | 'admin';
-    setActiveView: (view: 'projects' | 'channels' | 'automation' | 'calendar' | 'admin') => void;
+    activeView: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'admin';
+    setActiveView: (view: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'admin') => void;
+    nicheAlerts?: number;
 }
 
 const NavButton: React.FC<{
     label: string,
     icon: React.ReactNode,
     isActive: boolean,
-    onClick: () => void
-}> = ({ label, icon, isActive, onClick }) => (
+    onClick: () => void,
+    badge?: number
+}> = ({ label, icon, isActive, onClick, badge }) => (
     <button
         onClick={onClick}
-        className={`flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-md transition-colors ${
+        className={`relative flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-md transition-colors ${
             isActive
                 ? 'bg-primary/10 text-primary'
                 : 'text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
@@ -30,10 +32,11 @@ const NavButton: React.FC<{
     >
         {icon}
         <span className="hidden lg:inline">{label}</span>
+        {!!badge && <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center">{badge > 9 ? '9+' : badge}</span>}
     </button>
 );
 
-export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpenSettings, onLogout, activeView, setActiveView }) => {
+export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpenSettings, onLogout, activeView, setActiveView, nicheAlerts }) => {
     const { t, language, setLanguage } = useTranslation();
     const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
     const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
@@ -83,6 +86,13 @@ export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpen
                         icon={<BarChart3 size={18}/>}
                         isActive={activeView === 'channels'}
                         onClick={() => setActiveView('channels')}
+                    />
+                    <NavButton
+                        label={t('header.niche')}
+                        icon={<Radar size={18}/>}
+                        isActive={activeView === 'niche'}
+                        onClick={() => setActiveView('niche')}
+                        badge={nicheAlerts}
                     />
                     <NavButton
                         label={t('header.automation')}

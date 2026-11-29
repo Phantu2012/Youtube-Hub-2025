@@ -57,6 +57,14 @@ service cloud.firestore {
     }
 
     // ===== System settings =====
+    // Niche hunting: competitor watchlist + learned style formulas (private to each user)
+    match /users/{userId}/niche_watchlist/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /users/{userId}/style_formulas/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
     match /system_settings/{settingId} {
       allow read: if signedIn();
       allow write: if isAdmin();
