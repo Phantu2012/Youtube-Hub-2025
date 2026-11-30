@@ -252,7 +252,7 @@ const GuideEditor: React.FC<{
         const md = htmlToMarkdown(html);
         const el = e.currentTarget, s = el.selectionStart, en = el.selectionEnd;
         setContent(content.slice(0, s) + md + content.slice(en));
-        if (!title) { const h = /^#{1,2}\s+(.+)$/m.exec(md); if (h) setTitle(h[1].replace(/[*_`]/g, '').trim()); }
+        if (!title) { const h = /^#\s+(.+)$/m.exec(md); if (h) setTitle(h[1].replace(/[*_`]/g, '').trim()); }
     };
 
     const tools = [

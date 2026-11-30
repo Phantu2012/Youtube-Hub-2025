@@ -164,5 +164,8 @@ export const htmlToMarkdown = (html: string, doc: Document = document): string =
         thead.appendChild(first);
         t.insertBefore(thead, t.firstChild);
     });
-    return turndown().turndown(wrap).replace(/\n{3,}/g, '\n\n').trim();
+    return turndown().turndown(wrap)
+        .replace(/\\\[( |x|X)\\\]/g, '[$1]') // keep "[ ]" tick boxes un-escaped
+        .replace(/`\[( |x|X)\]`/g, '[$1]')
+        .replace(/\n{3,}/g, '\n\n').trim();
 };

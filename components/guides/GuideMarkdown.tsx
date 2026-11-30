@@ -36,7 +36,8 @@ const rehypeSop = () => (tree: any) => {
     });
 };
 
-export const countCheckboxes = (md: string) => (md.replace(/```[\s\S]*?```/g, '').match(/\[(?: |x|X)\]/g) || []).length;
+export const countCheckboxes = (md: string) =>
+    (md.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '').replace(/\\([\[\]])/g, '$1').match(/\[(?: |x|X)\]/g) || []).length;
 
 export const extractHeadings = (md: string) =>
     md.split('\n')
