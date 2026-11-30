@@ -302,3 +302,26 @@ export interface ApiKeys {
     claude: string;
     youtube: string;
 }
+
+// ===== SOP / Guides =====
+export interface GuideShareInfo { name: string; email: string }
+
+export interface Guide {
+    id: string;
+    ownerId: string;
+    ownerName: string;
+    title: string;
+    content: string; // markdown (GFM: headings, tables, lists, [ ] checkboxes)
+    sharedWith: string[]; // user ids allowed to read
+    sharedInfo?: Record<string, GuideShareInfo>;
+    createdAt: string; // ISO
+    updatedAt: string; // ISO
+}
+
+export interface GuideProgress {
+    uid: string;
+    name: string;
+    checks: Record<string, boolean>; // checkbox index -> ticked
+    readAt?: string; // ISO — last time the person confirmed "I've read it"
+    updatedAt: string;
+}

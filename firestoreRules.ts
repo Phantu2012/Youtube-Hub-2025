@@ -79,6 +79,26 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
+    // ===== SOP guides =====
+    // Owner writes; people listed in sharedWith (and admins) can read.
+    match /guides/{guideId} {
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow read: if signedIn() && (resource.data.ownerId == request.auth.uid
+        || request.auth.uid in resource.data.sharedWith || isAdmin());
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+
+      // Each reader's ticks and "I have read it" confirmation
+      match /progress/{uid} {
+        function guide() { return get(/databases/$(database)/documents/guides/$(guideId)).data; }
+        allow read: if signedIn() && (request.auth.uid == uid || guide().ownerId == request.auth.uid);
+        allow write: if signedIn() && request.auth.uid == uid
+          && (request.auth.uid in guide().sharedWith || guide().ownerId == request.auth.uid);
+        allow delete: if signedIn() && guide().ownerId == request.auth.uid;
+      }
+    }
+
     // ===== System settings =====
     match /system_settings/{settingId} {
       allow read: if signedIn();

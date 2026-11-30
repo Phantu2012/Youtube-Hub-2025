@@ -12,6 +12,7 @@ const enData = {
     "niche": "Niche finder",
     "automation": "Automation",
     "calendar": "Calendar",
+    "guides": "SOP Guides",
     "admin": "Admin",
     "openSettings": "Open settings",
     "toggleTheme": "Toggle theme",

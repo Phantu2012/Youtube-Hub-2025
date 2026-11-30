@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard, BarChart3, Radar } from 'lucide-react';
+import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard, BarChart3, Radar, BookOpen } from 'lucide-react';
 import { User } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 
@@ -10,9 +10,10 @@ interface HeaderProps {
     toggleTheme: () => void;
     onOpenSettings: () => void;
     onLogout: () => void;
-    activeView: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'admin';
-    setActiveView: (view: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'admin') => void;
+    activeView: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'admin';
+    setActiveView: (view: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'admin') => void;
     nicheAlerts?: number;
+    guideAlerts?: number;
 }
 
 const NavButton: React.FC<{
@@ -36,7 +37,7 @@ const NavButton: React.FC<{
     </button>
 );
 
-export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpenSettings, onLogout, activeView, setActiveView, nicheAlerts }) => {
+export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpenSettings, onLogout, activeView, setActiveView, nicheAlerts, guideAlerts }) => {
     const { t, language, setLanguage } = useTranslation();
     const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
     const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
@@ -105,6 +106,13 @@ export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpen
                         icon={<Calendar size={18}/>}
                         isActive={activeView === 'calendar'}
                         onClick={() => setActiveView('calendar')}
+                    />
+                    <NavButton
+                        label={t('header.guides')}
+                        icon={<BookOpen size={18}/>}
+                        isActive={activeView === 'guides'}
+                        onClick={() => setActiveView('guides')}
+                        badge={guideAlerts}
                     />
                     {user?.isAdmin && (
                          <>

@@ -12,6 +12,7 @@ const viData = {
     "niche": "Săn ngách",
     "automation": "Tự động hóa",
     "calendar": "Lịch",
+    "guides": "Hướng dẫn (SOP)",
     "admin": "Quản trị",
     "openSettings": "Mở cài đặt",
     "toggleTheme": "Chuyển đổi giao diện",
