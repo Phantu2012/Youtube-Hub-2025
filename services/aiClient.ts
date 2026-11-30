@@ -33,6 +33,7 @@ export interface CallOptions {
     googleSearch?: boolean;  // Gemini only: ground the answer with Google Search
     maxTokens?: number;
     youtubeUrl?: string;     // Gemini only: let the model read a public YouTube video
+    imageDetail?: 'low' | 'high';  // OpenAI image detail (default low)
 }
 
 export const callAI = async (provider: AIProvider, model: string, apiKey: string, prompt: string, thumbs: ThumbImage[], opts: CallOptions = {}): Promise<string> => {
@@ -74,7 +75,7 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
         const content: any[] = [{ type: 'text', text: prompt }];
         thumbs.forEach((t, i) => {
             content.push({ type: 'text', text: `Ảnh ${i + 1}: ${t.label}` });
-            content.push({ type: 'image_url', image_url: { url: `data:${t.mime};base64,${t.base64}`, detail: 'low' } });
+            content.push({ type: 'image_url', image_url: { url: `data:${t.mime};base64,${t.base64}`, detail: opts.imageDetail || 'low' } });
         });
         const res = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',

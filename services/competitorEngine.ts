@@ -1,6 +1,7 @@
 import { AIProvider, ApiKeys } from '../types';
 import { apiGet, parseDuration } from './channelAnalyticsService';
 import { callAI, parseJsonLoose } from './aiClient';
+import type { ThumbStyle } from './thumbStyle';
 import { detectLanguage, langRule, wrongLanguage, Lang } from './langDetect';
 
 // "Bộ máy kịch bản": decode HOW a competitor writes (from the transcripts of its 3 newest breakout videos)
@@ -83,6 +84,7 @@ export interface ScriptEngine {
     prompts: EnginePrompts;
     provider?: string;
     model?: string;
+    thumbStyle?: ThumbStyle;     // learned by looking at the competitor's breakout thumbnails
 }
 
 type AI = { apiKeys: ApiKeys; provider: AIProvider; model: string };

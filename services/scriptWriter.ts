@@ -16,6 +16,7 @@ export interface ScriptPackage {
     thumbLine1: string;
     thumbLine2: string;
     thumbnailImagePrompt: string;
+    thumbnailFullPrompt?: string;   // background prompt + headline spec, ready for image tools that draw text
     description: string;
     hashtags: string[];
     tags: string[];
@@ -82,6 +83,7 @@ E. ĐỊNH DẠNG CHO GIỌNG ĐỌC (TTS)
 const fill = (tpl: string, title: string) => (tpl || '').replace(/\{\{\s*TITLE\s*\}\}/g, title);
 
 export { langRule, wrongLanguage } from './langDetect';
+import { thumbFullPrompt, thumbStyleBrief } from './thumbStyle';
 import { langRule, wrongLanguage } from './langDetect';
 
 // ---- stage 1: research ----
@@ -129,7 +131,7 @@ ${research.slice(0, 20000)}
 
 Chỉ trả về JSON: {"hook":"ý tưởng hook 30 giây đầu","chapters":[{"title":"","goal":"","keyPoints":[""],"words":800}]}
 ${langRule(engine.language)}`;
-    const j = parseJsonLoose(await callAI(ai.provider, ai.model, keyOf(ai), prompt, [], { maxTokens: 6000 }));
+    const j = parseJsonLoose(await callAI(ai.provider, ai.model, keyOf(ai), prompt, [], { maxTokens: 9000 }));
     let chapters: ScriptChapter[] = (Array.isArray(j.chapters) ? j.chapters : []).map((c: any) => ({
         title: str(c?.title), goal: str(c?.goal), keyPoints: arr(c?.keyPoints), targetWords: Math.max(150, Number(c?.words) || 0), text: '',
     })).filter((c: ScriptChapter) => c.title);
@@ -231,7 +233,7 @@ export const packageScript = async (draft: ScriptDraft, engine: ScriptEngine, ai
     const prompt = `${langRule(engine.language)}
 Bạn là chuyên gia đóng gói YouTube cho kênh "${engine.myChannelName}".
 CÔNG THỨC TIÊU ĐỀ: ${fill(engine.prompts.titlePrompt, draft.title)}
-CÔNG THỨC THUMBNAIL: ${engine.prompts.thumbnailPrompt}
+${engine.thumbStyle ? thumbStyleBrief(engine.thumbStyle) : `CÔNG THỨC THUMBNAIL: ${engine.prompts.thumbnailPrompt}`}
 QUY TẮC MÔ TẢ/TAGS/HASHTAG: ${engine.prompts.packagePrompt}
 
 Video: "${draft.title}" (~${Math.round(words / WORDS_PER_MINUTE)} phút). Mốc chương gợi ý:
@@ -241,8 +243,10 @@ ${draft.chapters[0]?.text.slice(0, 2500)}
 
 Yêu cầu:
 - titles: 10 tiêu đề (≤ 70 ký tự, không giật tít sai sự thật), chọn bestTitle.
-- thumbLine1/thumbLine2: 2 dòng chữ thumbnail cực ngắn (mỗi dòng ≤ 4 từ), ${engine.language === 'vi' ? 'tiếng Việt có dấu' : 'English'}.
-- thumbnailImagePrompt: prompt TIẾNG ANH tạo ảnh nền 16:9 KHÔNG có chữ, để trống vùng đặt chữ, theo công thức thumbnail.
+- thumbLine1/thumbLine2: chữ thumbnail ${engine.language === 'vi' ? 'tiếng Việt có dấu' : 'English'}, ${engine.thumbStyle ? `đúng công thức chữ của đối thủ (${engine.thumbStyle.text.wordsPerLine || '2-4'} từ/dòng${engine.thumbStyle.text.caps ? ', VIẾT HOA' : ''})` : 'mỗi dòng ≤ 4 từ'}; gây tò mò, không lặp nguyên tiêu đề.
+- thumbnailImagePrompt: ${engine.thumbStyle
+        ? 'lấy MẪU PROMPT ẢNH NỀN ở trên, thay {{SUBJECT}} và {{SCENE}} bằng chủ thể và bối cảnh CỤ THỂ, chính xác lịch sử của video này (nhân vật/đồ vật/địa điểm, trang phục, thời kỳ, đạo cụ); GIỮ NGUYÊN mọi chi tiết phong cách (thể loại ảnh, bố cục, ánh sáng, mã màu HEX, chất liệu, đồ hoạ, vùng trống cho chữ). Tiếng Anh, 180-300 từ, một đoạn hoàn chỉnh dùng được ngay không cần sửa, không còn biến {{...}}, ảnh KHÔNG có chữ/logo/watermark.'
+        : 'prompt TIẾNG ANH chi tiết (≥ 120 từ) tạo ảnh nền 16:9 KHÔNG có chữ, để trống vùng đặt chữ, theo công thức thumbnail.'}
 - description: ≤ 850 ký tự, 2 dòng đầu chứa từ khóa, có mốc thời gian, kêu gọi đăng ký; không chèn hashtag.
 - hashtags: 3-5 (trộn ${engine.language === 'vi' ? 'tiếng Việt không dấu và tiếng Anh' : 'English'}).
 - tags: 20-30 tags (~30% tiếng Anh nếu kênh tiếng Việt).
@@ -256,7 +260,8 @@ ${langRule(engine.language)}`;
         titles,
         bestTitle: str(j.bestTitle) || titles[0]?.title || draft.title,
         thumbLine1: str(j.thumbLine1), thumbLine2: str(j.thumbLine2),
-        thumbnailImagePrompt: str(j.thumbnailImagePrompt),
+        thumbnailImagePrompt: str(j.thumbnailImagePrompt).replace(/\{\{\s*(SUBJECT|SCENE)\s*\}\}/g, draft.title),
+        thumbnailFullPrompt: thumbFullPrompt(str(j.thumbnailImagePrompt).replace(/\{\{\s*(SUBJECT|SCENE)\s*\}\}/g, draft.title), engine.thumbStyle, str(j.thumbLine1), str(j.thumbLine2)),
         description: fitDescription(str(j.description).replace(/(^|\s)#[^\s#]+/g, ' ').trim(), 1000 - hashtags.join(' ').length - 2),
         hashtags,
         tags: fitTags(arr(j.tags)),
@@ -338,7 +343,7 @@ export const draftToProject = (draft: ScriptDraft, lang: 'vi' | 'en', thumbnailD
         pinnedComment: pk?.pinnedComment || '',
         communityPost: '', facebookPost: '', youtubeLink: '',
         script: '',                 // only the voiceover copy is stored (same clean text) to save space
-        thumbnailPrompt: pk ? `${pk.thumbnailImagePrompt}\n\nCHỮ TRÊN THUMBNAIL: ${pk.thumbLine1} / ${pk.thumbLine2}` : '',
+        thumbnailPrompt: pk ? (pk.thumbnailFullPrompt || `${pk.thumbnailImagePrompt}\n\nCHỮ TRÊN THUMBNAIL: ${pk.thumbLine1} / ${pk.thumbLine2}`) : '',
         voiceoverScript: script,
         seoMetadata: pk ? `TIÊU ĐỀ GỢI Ý:\n${pk.titles.map(t => `- ${t.title}`).join('\n')}\n\nCHỮ THUMBNAIL: ${pk.thumbLine1} / ${pk.thumbLine2}${draft.review.length ? `\n\nGHI CHÚ RÀ SOÁT:\n${draft.review.map(r => `- ${r}`).join('\n')}` : ''}` : '',
         storage: 'local',

@@ -16,6 +16,7 @@ import { formatCompact } from '../channelDashboardUtils';
 import { ThumbnailStudio } from './ThumbnailStudio';
 import { analyseChapter } from '../../services/scriptQuality';
 import { langLabel, wrongLanguage } from '../../services/langDetect';
+import { ThumbStyle, analyseThumbStyle, pickThumbSources, thumbUrl } from '../../services/thumbStyle';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 
@@ -139,6 +140,10 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
             setBusy('AI đang đóng gói thành Prompt chuẩn cho kênh của anh…');
             const lang = competitorLanguage([...vids, ...scan.candidates]);  // follow the competitor's own language
             const prompts = await buildEnginePrompts(decode, { name: mine.name, dna: mine.dna }, { targetMinutes: minutes, language: lang }, ai);
+            setBusy('AI đang nhìn kỹ thumbnail các video bùng nổ để học phong cách…');
+            let thumbStyle: ThumbStyle | undefined;
+            try { thumbStyle = await analyseThumbStyle(scan.channelTitle, pickThumbSources(videos, scan.candidates), lang, ai); }
+            catch (e: any) { showToast(`Chưa học được phong cách thumbnail (${e?.message || e}). Có thể học lại trong bộ máy.`, 'info'); }
             const now = new Date().toISOString();
             const existing = data.engines.find(e => e.competitorChannelId === scan.channelId && e.myChannelId === mine.id);
             const engine: ScriptEngine = {
@@ -149,6 +154,7 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
                 targetMinutes: minutes, language: lang,
                 videos: trimVideosForStore(vids), decode, prompts,
                 provider: selectedProvider, model: selectedModel,
+                thumbStyle: thumbStyle || existing?.thumbStyle,
             };
             await data.saveEngine(engine);
             try { localStorage.removeItem(BUILDER_KEY); } catch { /* ignore */ }
@@ -267,7 +273,7 @@ const List: React.FC<{ title: string; items: string[] }> = ({ title, items }) =>
 ) : null;
 
 export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: Toast; onWrite: () => void; onRebuild: () => void; ai: { apiKeys: ApiKeys; provider: AIProvider; model: AIModel }; dna?: string }> = ({ engine, data, showToast, onWrite, onRebuild, ai, dna }) => {
-    const [tab, setTab] = useState<'prompt' | 'decode'>('prompt');
+    const [tab, setTab] = useState<'prompt' | 'thumb' | 'decode'>('prompt');
     const [master, setMaster] = useState(engine.prompts.masterPrompt);
     const [titleP, setTitleP] = useState(engine.prompts.titlePrompt);
     const [thumbP, setThumbP] = useState(engine.prompts.thumbnailPrompt);
@@ -318,7 +324,7 @@ export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showT
                 </div>
             )}
             <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700">
-                {[['prompt', 'Prompt chuẩn'], ['decode', 'Giải mã đối thủ']].map(([id, l]) => (
+                {[['prompt', 'Prompt chuẩn'], ['thumb', engine.thumbStyle ? 'Phong cách thumbnail' : 'Phong cách thumbnail (chưa học)'], ['decode', 'Giải mã đối thủ']].map(([id, l]) => (
                     <button key={id} onClick={() => setTab(id as any)} className={`px-3 py-2 text-sm font-semibold border-b-2 -mb-px ${tab === id ? 'border-primary text-primary' : 'border-transparent text-gray-500'}`}>{l}</button>
                 ))}
             </div>
@@ -351,6 +357,8 @@ export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showT
                     <div className="text-sm"><h4 className="font-semibold">Khung kịch bản</h4><ul className="text-xs space-y-0.5">{engine.prompts.outlineTemplate.map((o, i) => <li key={i}><b>{o.sharePct}%</b> {o.part} — {o.purpose}</li>)}</ul></div>
                     <p className="text-xs text-gray-500">Dù prompt viết thế nào, app luôn tự áp dụng: quy tắc chống chung chung, chống lặp, an toàn nội dung; kiểm tra chất lượng từng chương (câu lặp, sáo ngữ, câu thiếu chi tiết) và tự viết lại chương kém; làm sạch kịch bản cho tool đọc giọng (số thành chữ, bỏ ghi chú, mỗi câu một dòng).</p>
                 </div>
+            ) : tab === 'thumb' ? (
+                <ThumbStyleView engine={engine} data={data} showToast={showToast} ai={ai} />
             ) : (
                 <div className={`${card} space-y-3`}>
                     <p className="text-sm">{d.summary}</p>
@@ -377,6 +385,80 @@ export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showT
                     </div>
                 </div>
             )}
+        </div>
+    );
+};
+
+// ======================= thumbnail style =======================
+
+const ThumbStyleView: React.FC<{ engine: ScriptEngine; data: NicheData; showToast: Toast; ai: { apiKeys: ApiKeys; provider: AIProvider; model: AIModel } }> = ({ engine, data, showToast, ai }) => {
+    const t = engine.thumbStyle;
+    const [busy, setBusy] = useState(false);
+    const [tpl, setTpl] = useState(t?.promptTemplate || '');
+    useEffect(() => { setTpl(t?.promptTemplate || ''); }, [t?.analysedAt]);
+    const learn = async () => {
+        setBusy(true);
+        try {
+            let pool = engine.videos;
+            let cands: any[] = [];
+            if (ai.apiKeys.youtube) {
+                try { const sc = await scanCompetitor(engine.competitorChannelId, ai.apiKeys.youtube); cands = sc.candidates; } catch { /* use stored videos */ }
+            }
+            const st = await analyseThumbStyle(engine.competitorTitle, pickThumbSources(pool, cands), engine.language, ai);
+            await data.saveEngine({ ...engine, thumbStyle: st, updatedAt: new Date().toISOString() });
+            showToast(`Đã học phong cách từ ${st.sources.length} thumbnail bùng nổ.`, 'success');
+        } catch (e: any) { showToast(friendlyAIError(ai.provider, ai.model, e), 'error'); }
+        finally { setBusy(false); }
+    };
+    const saveTpl = async () => {
+        if (!t) return;
+        await data.saveEngine({ ...engine, thumbStyle: { ...t, promptTemplate: tpl }, updatedAt: new Date().toISOString() });
+        showToast('Đã lưu mẫu prompt thumbnail.', 'success');
+    };
+    const learnBtn = (
+        <button onClick={learn} disabled={busy} className="flex items-center gap-1 px-3 py-2 rounded-lg bg-primary text-white text-sm font-semibold disabled:opacity-50">
+            {busy ? <Loader size={14} className="animate-spin" /> : <RefreshCw size={14} />} {t ? 'Học lại từ thumbnail bùng nổ' : 'Học phong cách thumbnail của đối thủ'}
+        </button>
+    );
+    if (!t) return (
+        <div className={`${card} space-y-3 text-sm`}>
+            <p>AI sẽ <b>nhìn trực tiếp</b> thumbnail của tối đa 6 video bùng nổ nhất của "{engine.competitorTitle}", rồi giải mã bố cục, ánh sáng, bảng màu, kiểu chữ… thành một mẫu prompt chi tiết. Mỗi video mới sẽ có prompt thumbnail đúng phong cách đó, dùng được ngay.</p>
+            {learnBtn}
+            {busy && <p className="text-xs text-gray-500">Đang tải ảnh và phân tích (khoảng 30–60 giây)…</p>}
+        </div>
+    );
+    const Row = ({ k, v }: { k: string; v: string }) => v ? <div><h4 className="font-semibold">{k}</h4><p>{v}</p></div> : null;
+    return (
+        <div className={`${card} space-y-4 text-sm`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-gray-500">Học từ {t.sources.length} thumbnail · {new Date(t.analysedAt).toLocaleString('vi-VN')}</span>
+                {learnBtn}
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                {t.sources.map(v => (
+                    <a key={v.id} href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer" className="block">
+                        <img src={thumbUrl(v.id)} alt="" className="w-full aspect-video object-cover rounded-lg" />
+                        <span className="text-xs line-clamp-1">{v.title}</span>
+                        <span className="text-[11px] text-gray-500">x{v.ratio.toFixed(1)} · {formatCompact(v.views, 'vi')} view</span>
+                    </a>
+                ))}
+            </div>
+            <p>{t.summary}</p>
+            {t.palette.length > 0 && <div className="flex items-center gap-2"><b>Bảng màu:</b>{t.palette.map(c => <span key={c} title={c} className="inline-flex items-center gap-1 text-xs"><span className="w-5 h-5 rounded border border-gray-300" style={{ background: c }} />{c}</span>)}</div>}
+            <div className="grid md:grid-cols-2 gap-3">
+                <Row k="Thể loại ảnh" v={t.artStyle} /><Row k="Bố cục" v={t.composition} /><Row k="Chủ thể" v={t.subject} /><Row k="Ánh sáng" v={t.lighting} />
+                <Row k="Nền" v={t.background} /><Row k="Đồ hoạ" v={t.graphics} /><Row k="Cảm xúc" v={t.mood} />
+                <Row k="Chữ" v={`${t.text.lines} dòng · ${t.text.wordsPerLine} từ/dòng · ${t.text.caps ? 'VIẾT HOA' : 'chữ thường'} · ${t.text.placement}. ${t.text.look}. Làm nổi: ${t.text.highlight}`} />
+                <List title="Vì sao được bấm nhiều" items={t.whyItWorks} />
+                <List title="Quy tắc bắt buộc" items={t.rules} />
+                <List title="Không làm" items={t.avoid} />
+            </div>
+            <div className="space-y-1">
+                <div className="flex items-center justify-between"><h4 className="font-semibold">Mẫu prompt ảnh nền (mỗi video tự thay chủ thể và bối cảnh)</h4>
+                    <button onClick={saveTpl} disabled={tpl === t.promptTemplate} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-600 text-white text-sm disabled:opacity-40"><Save size={14} /> Lưu</button></div>
+                <textarea value={tpl} onChange={e => setTpl(e.target.value)} rows={9} className={`${inputCls} font-mono text-xs`} />
+                <p className="text-xs text-gray-500">Chữ trên thumbnail do app tự vẽ theo đúng màu, viền, vị trí của đối thủ, nên dấu tiếng Việt luôn đúng.</p>
+            </div>
         </div>
     );
 };
@@ -539,7 +621,7 @@ export const ScriptWriterPanel: React.FC<Props & { engine: ScriptEngine | null; 
                     </div>
                     <div className={`${card} space-y-2`}>
                         <h3 className="font-bold">Thumbnail</h3>
-                        <ThumbnailStudio line1={draft.pack.thumbLine1} line2={draft.pack.thumbLine2} imagePrompt={draft.pack.thumbnailImagePrompt}
+                        <ThumbnailStudio thumbStyle={engine?.thumbStyle} line1={draft.pack.thumbLine1} line2={draft.pack.thumbLine2} imagePrompt={draft.pack.thumbnailImagePrompt}
                             apiKeys={apiKeys} provider={selectedProvider} showToast={showToast} onChange={setThumb} fileName={slug(draft.title)} />
                     </div>
                 </div>
