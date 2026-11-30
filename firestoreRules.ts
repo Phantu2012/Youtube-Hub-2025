@@ -46,7 +46,7 @@ service cloud.firestore {
     // Channel fields a member with "manage_channel_settings" may update
     function memberEditableChannelFields() {
       return ['ideas', 'dream100Videos', 'automationSteps',
-              'stats', 'ytProfile', 'statsUpdatedAt', 'statsHistory', 'recentVideos', 'expertReview'];
+              'stats', 'ytProfile', 'statsUpdatedAt', 'statsHistory', 'recentVideos'];
     }
 
     // ===== Users =====
@@ -92,7 +92,19 @@ service cloud.firestore {
       allow get: if request.auth.uid == ownerId || isMemberOf(resource.data);
       allow update: if request.auth.uid == ownerId
         || (hasPerm(resource.data, 'manage_channel_settings')
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(memberEditableChannelFields()));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(memberEditableChannelFields()))
+        // Admin may save the latest AI expert review on channels shared with them
+        || (isAdmin() && isMemberOf(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expertReview']));
+
+      // AI expert review history: everyone the channel is shared with can read it;
+      // only the owner, or an admin the channel is shared with, can add a review.
+      match /reviews/{reviewId} {
+        function channelData() { return get(/databases/$(database)/documents/users/$(ownerId)/channels/$(channelId)).data; }
+        allow read: if request.auth.uid == ownerId || isAdmin() || isMemberOf(channelData());
+        allow create: if request.auth.uid == ownerId || (isAdmin() && isMemberOf(channelData()));
+        allow update, delete: if request.auth.uid == ownerId;
+      }
     }
 
     // Collection-group query used to find channels shared with me

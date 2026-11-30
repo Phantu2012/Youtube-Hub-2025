@@ -1,13 +1,17 @@
-import React from 'react';
-import { Sparkles, RefreshCw, CheckCircle2, Wrench, Type, Image as ImageIcon, Lightbulb, ListChecks, Ban, ThumbsUp } from 'lucide-react';
-import { ChannelExpertReview } from '../types';
+import React, { useEffect, useState } from 'react';
+import { Sparkles, RefreshCw, CheckCircle2, Wrench, Type, Image as ImageIcon, Lightbulb, ListChecks, Ban, ThumbsUp, History, Lock, ShieldCheck } from 'lucide-react';
+import { Channel, ChannelExpertReview } from '../types';
+import { loadExpertReviewHistory } from '../services/expertReviewStore';
 import { timeAgo, useTr } from './channelDashboardUtils';
 
 interface Props {
+    channel: Channel;
     review?: ChannelExpertReview;
     isRunning: boolean;
     error?: string;
     canRun: boolean;
+    isAllowed: boolean; // owner or admin
+    historyTick: number;
     onRun: () => void;
     language: string;
 }
@@ -34,9 +38,42 @@ const List: React.FC<{ items: string[]; empty?: string }> = ({ items, empty }) =
         <ul className="space-y-2 text-sm">{items.map((it, i) => <li key={i} className="pl-3 border-l-2 border-gray-200 dark:border-gray-600">{it}</li>)}</ul>
     ) : <p className="text-sm text-gray-500">{empty || '—'}</p>;
 
-export const ExpertReviewPanel: React.FC<Props> = ({ review, isRunning, error, canRun, onRun, language }) => {
+const avgScore = (rv: ChannelExpertReview) => {
+    const s = rv.report.scores;
+    return ((s.titles + s.thumbnails + s.topics + s.consistency) / 4).toFixed(1);
+};
+
+export const ExpertReviewPanel: React.FC<Props> = ({ channel, review: latest, isRunning, error, canRun, isAllowed, historyTick, onRun, language }) => {
     const tr = useTr(language);
+    const [history, setHistory] = useState<ChannelExpertReview[]>([]);
+    const [historyError, setHistoryError] = useState('');
+    const [pickedAt, setPickedAt] = useState<string | null>(null); // createdAt of the review being viewed (null = latest)
+
+    useEffect(() => {
+        let alive = true;
+        setHistoryError('');
+        loadExpertReviewHistory(channel)
+            .then(list => { if (alive) setHistory(list); })
+            .catch(err => {
+                console.error('Load review history failed', err);
+                if (alive) {
+                    setHistory(latest ? [latest] : []);
+                    setHistoryError(tr('Không tải được lịch sử đánh giá (admin cần cập nhật Firestore Rules mới).', 'Could not load review history (admin must update Firestore rules).'));
+                }
+            });
+        return () => { alive = false; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [channel.id, channel.ownerId, latest?.createdAt, historyTick]);
+
+    useEffect(() => { setPickedAt(null); }, [latest?.createdAt]);
+
+    const review = (pickedAt && history.find(h => h.createdAt === pickedAt)) || latest || history[0];
+    const isOld = !!review && !!latest && review.createdAt !== latest.createdAt;
     const r = review?.report;
+    const byLine = (rv: ChannelExpertReview) => rv.createdBy
+        ? `${rv.createdBy.name}${rv.createdBy.asAdmin ? ' (admin)' : tr(' (chủ kênh)', ' (owner)')}`
+        : tr('chủ kênh', 'owner');
+    const fmtDate = (iso: string) => new Date(iso).toLocaleString(language === 'vi' ? 'vi-VN' : 'en-US', { dateStyle: 'short', timeStyle: 'short' });
 
     return (
         <div className="space-y-4">
@@ -45,19 +82,46 @@ export const ExpertReviewPanel: React.FC<Props> = ({ review, isRunning, error, c
                     <h3 className="text-lg font-bold flex items-center gap-2"><Sparkles size={20} className="text-primary" />{tr('Đánh giá chuyên gia YouTube (AI)', 'YouTube expert review (AI)')}</h3>
                     <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
                         {review
-                            ? tr(`Phân tích ${timeAgo(review.createdAt, language)} bằng ${review.provider} · ${review.model} · đã xem ${review.sawThumbnails} thumbnail.`,
-                                 `Analysed ${timeAgo(review.createdAt, language)} with ${review.provider} · ${review.model} · looked at ${review.sawThumbnails} thumbnails.`)
+                            ? tr(`${isOld ? 'Bản cũ — ' : ''}Đánh giá bởi ${byLine(review)} · ${timeAgo(review.createdAt, language)} · ${review.provider} · ${review.model} · đã xem ${review.sawThumbnails} thumbnail.`,
+                                 `${isOld ? 'Older review — ' : ''}By ${byLine(review)} · ${timeAgo(review.createdAt, language)} · ${review.provider} · ${review.model} · looked at ${review.sawThumbnails} thumbnails.`)
                             : tr('AI đọc 30 tiêu đề gần nhất kèm số liệu, xem thumbnail của video tốt nhất và kém nhất, rồi đưa ra nhận xét và việc cần làm.',
                                  'AI reads the last 30 titles with stats, looks at the best and worst thumbnails, and gives concrete recommendations.')}
                     </p>
                     {error && <p className="text-sm text-red-500 mt-2">⚠ {error}</p>}
                 </div>
+                {!isAllowed ? (
+                    <div className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-light-bg dark:bg-dark-bg text-sm text-gray-500 whitespace-nowrap">
+                        <Lock size={16} />{tr('Chỉ chủ kênh / admin được chạy đánh giá', 'Only the owner / admin can run reviews')}
+                    </div>
+                ) : (
                 <button onClick={onRun} disabled={isRunning || !canRun}
                         className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-white font-semibold hover:bg-primary-dark disabled:opacity-60 whitespace-nowrap">
                     {isRunning ? <RefreshCw size={18} className="animate-spin" /> : <Sparkles size={18} />}
-                    {isRunning ? tr('Đang phân tích… (30–90 giây)', 'Analysing… (30–90 s)') : review ? tr('Phân tích lại', 'Re-analyse') : tr('Phân tích bằng AI', 'Analyse with AI')}
+                    {isRunning ? tr('Đang phân tích… (30–90 giây)', 'Analysing… (30–90 s)') : latest ? tr('Phân tích lại', 'Re-analyse') : tr('Phân tích bằng AI', 'Analyse with AI')}
                 </button>
+                )}
             </div>
+
+            {(history.length > 1 || historyError) && (
+                <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm">
+                    <h3 className="font-semibold flex items-center gap-2 mb-3"><History size={18} className="text-primary" />{tr(`Lịch sử đánh giá (${history.length})`, `Review history (${history.length})`)}</h3>
+                    {historyError && <p className="text-sm text-red-500 mb-2">⚠ {historyError}</p>}
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                        {history.map((h, i) => {
+                            const active = review?.createdAt === h.createdAt;
+                            return (
+                                <button key={h.id || h.createdAt} onClick={() => setPickedAt(i === 0 ? null : h.createdAt)}
+                                        className={`flex-shrink-0 text-left px-3 py-2 rounded-lg text-sm border ${active ? 'border-primary bg-primary/10' : 'border-gray-200 dark:border-gray-600 hover:border-primary/50'}`}>
+                                    <div className="font-semibold">{fmtDate(h.createdAt)}{i === 0 && <span className="ml-1 text-xs text-primary">{tr('mới nhất', 'latest')}</span>}</div>
+                                    <div className="text-xs text-gray-500 flex items-center gap-1">
+                                        {h.createdBy?.asAdmin && <ShieldCheck size={12} />}{byLine(h)} · <b>{avgScore(h)}/10</b>
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
 
             {r && (
                 <>

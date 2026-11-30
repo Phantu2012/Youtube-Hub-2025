@@ -18,6 +18,8 @@ interface ChannelDetailProps {
     isReviewing: boolean;
     reviewError?: string;
     canReview: boolean;
+    isReviewAllowed: boolean;
+    historyTick: number;
     onRunReview: () => void;
 }
 
@@ -34,7 +36,7 @@ const median = (arr: number[]) => {
     return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-export const ChannelDetail: React.FC<ChannelDetailProps> = ({ channel, health, isRefreshing, error, onRefresh, onBack, onOpenSettings, isReviewing, reviewError, canReview, onRunReview }) => {
+export const ChannelDetail: React.FC<ChannelDetailProps> = ({ channel, health, isRefreshing, error, onRefresh, onBack, onOpenSettings, isReviewing, reviewError, canReview, isReviewAllowed, historyTick, onRunReview }) => {
     const { language } = useTranslation();
     const tr = useTr(language);
     const [tab, setTab] = useState<Tab>('overview');
@@ -347,10 +349,13 @@ export const ChannelDetail: React.FC<ChannelDetailProps> = ({ channel, health, i
             {tab === 'evaluation' && channel.recentVideos && (
                 <div className="space-y-4">
                     <ExpertReviewPanel
+                        channel={channel}
                         review={channel.expertReview}
                         isRunning={isReviewing}
                         error={reviewError}
                         canRun={canReview}
+                        isAllowed={isReviewAllowed}
+                        historyTick={historyTick}
                         onRun={onRunReview}
                         language={language}
                     />

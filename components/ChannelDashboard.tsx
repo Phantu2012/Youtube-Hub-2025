@@ -3,6 +3,7 @@ import { RefreshCw, Users, Eye, Video, AlertTriangle, Settings, Clock, TrendingU
 import { db } from '../firebase';
 import { AIModel, AIProvider, ApiKeys, Channel, User } from '../types';
 import { runExpertReview } from '../services/channelExpertReview';
+import { canRunExpertReview, saveExpertReview } from '../services/expertReviewStore';
 import { useTranslation } from '../hooks/useTranslation';
 import { refreshChannelData, mergeSnapshot, stripUndefined } from '../services/channelAnalyticsService';
 import { evaluateChannel } from '../services/channelHealth';
@@ -40,6 +41,7 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
     const [reviewing, setReviewing] = useState<Record<string, boolean>>({});
     const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
     const [bulkReview, setBulkReview] = useState<{ done: number; total: number } | null>(null);
+    const [historyTick, setHistoryTick] = useState(0);
     const aiKey = (apiKeys as any)?.[selectedProvider] || '';
 
     const merged = useMemo(() => channels.map(c => ({ ...c, ...(overrides[c.id] || {}) }) as Channel), [channels, overrides]);
@@ -101,13 +103,17 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
         setReviewErrors(e => { const n = { ...e }; delete n[channel.id]; return n; });
         try {
             const current = { ...channel, ...(overrides[channel.id] || {}) } as Channel;
+            if (!canRunExpertReview(channel, user)) throw new Error(tr('Chỉ chủ kênh hoặc admin mới được chạy đánh giá.', 'Only the channel owner or an admin can run a review.'));
             const review = await runExpertReview(current, { apiKeys, provider: selectedProvider, model: selectedModel, language });
-            setOverrides(o => ({ ...o, [channel.id]: { ...(o[channel.id] || {}), expertReview: review } }));
-            if (channel.ownerId === user.uid) {
-                try {
-                    await db.collection('users').doc(channel.ownerId).collection('channels').doc(channel.id).update({ expertReview: stripUndefined(review) });
-                } catch (err) { console.error('Save expert review failed', err); }
+            let saved = review;
+            try {
+                saved = await saveExpertReview(channel, user, review);
+            } catch (err) {
+                console.error('Save expert review failed', err);
+                setReviewErrors(e => ({ ...e, [channel.id]: tr('Đã phân tích nhưng không lưu được (kiểm tra Firestore Rules mới trong trang Admin).', 'Analysed, but could not save (check the new Firestore rules in Admin).') }));
             }
+            setOverrides(o => ({ ...o, [channel.id]: { ...(o[channel.id] || {}), expertReview: saved } }));
+            setHistoryTick(t => t + 1);
             return true;
         } catch (err: any) {
             setReviewErrors(e => ({ ...e, [channel.id]: err?.message || String(err) }));
@@ -115,10 +121,10 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
         } finally {
             setReviewing(r => ({ ...r, [channel.id]: false }));
         }
-    }, [overrides, apiKeys, selectedProvider, selectedModel, language, user.uid]);
+    }, [overrides, apiKeys, selectedProvider, selectedModel, language, user, tr]);
 
     const reviewAll = useCallback(async () => {
-        const targets = merged.filter(c => (c.recentVideos?.length || 0) >= 3);
+        const targets = merged.filter(c => canRunExpertReview(c, user) && (c.recentVideos?.length || 0) >= 3);
         if (!targets.length) {
             showToast(tr('Chưa có kênh nào đủ dữ liệu. Bấm "Cập nhật tất cả" trước.', 'No channel has enough data. Refresh first.'), 'info');
             return;
@@ -131,7 +137,7 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
         }
         setBulkReview(null);
         showToast(tr(`AI đã đánh giá ${ok}/${targets.length} kênh.`, `AI reviewed ${ok}/${targets.length} channels.`), ok === targets.length ? 'success' : 'info');
-    }, [merged, reviewOne, showToast, tr]);
+    }, [merged, reviewOne, showToast, tr, user]);
 
     // Auto-refresh stale channels once when the dashboard opens
     useEffect(() => {
@@ -180,6 +186,8 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
                 isReviewing={!!reviewing[selected.channel.id]}
                 reviewError={reviewErrors[selected.channel.id]}
                 canReview={!!aiKey && (selected.channel.recentVideos?.length || 0) >= 3}
+                isReviewAllowed={canRunExpertReview(selected.channel, user)}
+                historyTick={historyTick}
                 onRunReview={() => reviewOne(selected.channel)}
             />
         );
@@ -198,7 +206,7 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
                     </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                    <button
+                    {merged.some(c => canRunExpertReview(c, user)) && <button
                         onClick={reviewAll}
                         disabled={!!bulkReview || !aiKey}
                         title={!aiKey ? tr('Chưa có API key AI trong Cài đặt', 'No AI API key in Settings') : ''}
@@ -208,7 +216,7 @@ export const ChannelDashboard: React.FC<ChannelDashboardProps> = ({ channels, us
                         {bulkReview
                             ? tr(`AI đang đánh giá ${bulkReview.done}/${bulkReview.total}`, `AI reviewing ${bulkReview.done}/${bulkReview.total}`)
                             : tr('AI đánh giá tất cả kênh', 'AI review all channels')}
-                    </button>
+                    </button>}
                     <button
                         onClick={() => refreshMany(merged)}
                         disabled={anyRefreshing || !youtubeApiKey}

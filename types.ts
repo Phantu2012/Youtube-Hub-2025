@@ -168,6 +168,8 @@ export interface ChannelExpertReview {
     sawThumbnails: number; // how many thumbnails the AI actually looked at
     language: string;
     report: ExpertReviewReport;
+    id?: string; // id of the history document (users/{owner}/channels/{channel}/reviews/{id})
+    createdBy?: { uid: string; name: string; asAdmin?: boolean }; // who ran it (owner or admin)
 }
 
 export interface Channel {
