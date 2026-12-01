@@ -35,7 +35,7 @@ const models: Record<AIProvider, { value: AIModel, label: string }[]> = {
 
 
 /** Several Gemini keys, stored one per line in apiKeys.gemini. */
-const GeminiKeysInput: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
+const MultiKeyInput: React.FC<{ value: string; onChange: (v: string) => void; label: string; placeholder: string; check: (k: string) => Promise<unknown>; hint: string; addLabel: string }> = ({ value, onChange, label, placeholder, check, hint, addLabel }) => {
     const [rows, setRows] = useState<string[]>(() => { const k = splitGeminiKeys(value); return k.length ? k : ['']; });
     const [show, setShow] = useState(false);
     const [status, setStatus] = useState<Record<number, 'ok' | 'bad' | 'checking'>>({});
@@ -44,7 +44,7 @@ const GeminiKeysInput: React.FC<{ value: string; onChange: (v: string) => void }
         await Promise.all(rows.map(async (k, i) => {
             if (!k.trim()) return;
             setStatus(s => ({ ...s, [i]: 'checking' }));
-            try { await fetchGeminiTextModels(k.trim()); setStatus(s => ({ ...s, [i]: 'ok' })); }
+            try { await check(k.trim()); setStatus(s => ({ ...s, [i]: 'ok' })); }
             catch { setStatus(s => ({ ...s, [i]: 'bad' })); }
         }));
     };
@@ -52,23 +52,23 @@ const GeminiKeysInput: React.FC<{ value: string; onChange: (v: string) => void }
     return (
         <div className="space-y-2">
             <div className="flex items-center justify-between">
-                <label className="font-semibold text-sm">Gemini API Key {filled > 1 && <span className="font-normal text-xs text-gray-500">({filled} key — tự chuyển key khi key đang dùng hết lượt)</span>}</label>
+                <label className="font-semibold text-sm">{label} {filled > 1 && <span className="font-normal text-xs text-gray-500">({filled} key — tự chuyển key khi key đang dùng hết lượt)</span>}</label>
                 <button type="button" onClick={() => setShow(!show)} className="text-xs text-gray-500 hover:text-primary">{show ? 'Ẩn key' : 'Hiện key'}</button>
             </div>
             {rows.map((k, i) => (
                 <div key={i} className="flex items-center gap-2">
                     <span className="text-xs text-gray-500 w-5 text-right">{i + 1}</span>
                     <input type={show ? 'text' : 'password'} value={k} onChange={e => { const n = [...rows]; n[i] = e.target.value; update(n); setStatus(s => { const c = { ...s }; delete c[i]; return c; }); }}
-                        placeholder="AIza…" className="flex-1 p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm" />
+                        placeholder={placeholder} className="flex-1 p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md text-sm" />
                     <span className="w-16 text-xs">{status[i] === 'ok' ? <span className="text-green-600">✓ dùng được</span> : status[i] === 'bad' ? <span className="text-red-600">✗ lỗi</span> : status[i] === 'checking' ? <span className="text-gray-500">đang thử…</span> : ''}</span>
                     <button type="button" onClick={() => update(rows.length > 1 ? rows.filter((_, j) => j !== i) : [''])} className="px-2 text-gray-400 hover:text-red-600" title="Xoá key này">✕</button>
                 </div>
             ))}
             <div className="flex items-center gap-3 text-xs">
-                <button type="button" onClick={() => update([...rows, ''])} className="px-3 py-1.5 rounded-md border border-gray-300 dark:border-gray-600 hover:border-primary">+ Thêm key Gemini</button>
+                <button type="button" onClick={() => update([...rows, ''])} className="px-3 py-1.5 rounded-md border border-gray-300 dark:border-gray-600 hover:border-primary">{addLabel}</button>
                 <button type="button" onClick={checkAll} disabled={!filled} className="underline text-primary disabled:opacity-50">Kiểm tra tất cả key</button>
             </div>
-            <p className="text-xs text-gray-500">Mỗi lần gọi AI, app chia đều cho các key. Key nào hết lượt (hạn mức miễn phí) hoặc lỗi thì tự chuyển sang key khác và tạm bỏ qua key đó 30–60 phút. Nên lấy mỗi key từ một dự án Google Cloud khác nhau để hạn mức không dùng chung.</p>
+            <p className="text-xs text-gray-500">{hint}</p>
         </div>
     );
 };
@@ -348,7 +348,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, u
                                                     </div>
                                                 )}
                                             </div>
-                                            <GeminiKeysInput value={localApiKeys.gemini || ''} onChange={v => handleApiKeyChange('gemini', v)} />
+                                            <MultiKeyInput label="Gemini API Key" placeholder="AIza…" addLabel="+ Thêm key Gemini" value={localApiKeys.gemini || ''} onChange={v => handleApiKeyChange('gemini', v)} check={fetchGeminiTextModels}
+                                                hint="Mỗi lần gọi AI (kể cả giọng đọc Gemini TTS), app chia đều cho các key. Key nào hết lượt hoặc lỗi thì tự chuyển sang key khác và tạm bỏ qua key đó 30–60 phút. Nên lấy mỗi key từ một dự án Google Cloud khác nhau để hạn mức không dùng chung." />
+                                            <MultiKeyInput label="ElevenLabs API Key (giọng đọc)" placeholder="sk_…" addLabel="+ Thêm key ElevenLabs" value={localApiKeys.elevenlabs || ''} onChange={v => handleApiKeyChange('elevenlabs', v)}
+                                                check={async k => { const r = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': k } }); if (!r.ok) throw new Error(String(r.status)); }}
+                                                hint="Dùng cho Tạo giọng đọc bằng ElevenLabs (Eleven v4). Key hết ký tự thì tự chuyển key khác." />
+                                            <MultiKeyInput label="Google Cloud Text-to-Speech API Key (Chirp 3 HD)" placeholder="AIza…" addLabel="+ Thêm key Google TTS" value={localApiKeys.googleTts || ''} onChange={v => handleApiKeyChange('googleTts', v)}
+                                                check={async k => { const r = await fetch(`https://texttospeech.googleapis.com/v1/voices?languageCode=vi-VN&key=${k}`); if (!r.ok) throw new Error(String(r.status)); }}
+                                                hint="Key của dự án Google Cloud đã bật Cloud Text-to-Speech API và thanh toán. Không bắt buộc nếu chỉ dùng Gemini TTS hoặc ElevenLabs." />
                                             <ApiKeyInput
                                                 id="openaiApiKey"
                                                 label="OpenAI API Key"

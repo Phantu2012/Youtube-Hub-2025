@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { PenLine, Bot, Cpu, Archive, ExternalLink } from 'lucide-react';
+import { PenLine, Bot, Cpu, Archive, ExternalLink, Mic } from 'lucide-react';
 import { AIModel, AIProvider, ApiKeys, Channel, Project, ProjectStatus } from '../../types';
 import { NicheData } from '../niche/useWatchlist';
 import { EngineView, ScriptRequest, ScriptWriterPanel } from '../niche/EngineTab';
 import { AutoRunTab } from '../niche/AutoRunTab';
 import { countWords, WORDS_PER_MINUTE } from '../../services/competitorEngine';
+import { VoiceStudio } from '../voice/VoiceStudio';
+import { detectLanguage } from '../../services/langDetect';
+import { clock } from '../../services/tts/subtitles';
 
 type Tab = 'write' | 'batch' | 'prompts' | 'saved';
 
@@ -39,6 +42,7 @@ export const EngineStudio: React.FC<Props> = (p) => {
     }, [request, channel.id]);
     const engine = engines.find(e => e.id === engineId) || engines[0] || null;
 
+    const [voiceFor, setVoiceFor] = useState<Project | null>(null);
     const saved = useMemo(() => p.projects.filter(x => x.channelId === channel.id && (x.scriptEngineId || countWords(x.voiceoverScript || x.script || '') > 500))
         .sort((a, b) => String(b.publishDateTime).localeCompare(String(a.publishDateTime))), [p.projects, channel.id]);
 
@@ -88,19 +92,37 @@ export const EngineStudio: React.FC<Props> = (p) => {
                     {saved.map(x => {
                         const w = countWords(x.voiceoverScript || x.script || '');
                         return (
-                            <button key={x.id} onClick={() => p.onOpenProject(x)} className="w-full flex items-center gap-3 p-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800">
-                                {x.thumbnailData ? <img src={x.thumbnailData} alt="" className="w-24 aspect-video object-cover rounded shrink-0" /> : <div className="w-24 aspect-video rounded bg-gray-200 dark:bg-gray-700 shrink-0" />}
-                                <div className="min-w-0 flex-1">
-                                    <div className="font-semibold truncate">{x.videoTitle || x.projectName}</div>
-                                    <div className="text-xs text-gray-500">{new Date(x.publishDateTime).toLocaleDateString('vi-VN')} · {w.toLocaleString('vi-VN')} chữ (~{Math.round(w / WORDS_PER_MINUTE)} phút) · {x.status === ProjectStatus.Production ? 'Sản xuất' : x.status}</div>
-                                </div>
-                                <ExternalLink size={15} className="text-gray-400" />
-                            </button>
+                            <div key={x.id} className="flex items-center hover:bg-gray-50 dark:hover:bg-gray-800">
+                                <button onClick={() => p.onOpenProject(x)} className="flex-1 min-w-0 flex items-center gap-3 p-3 text-left">
+                                    {x.thumbnailData ? <img src={x.thumbnailData} alt="" className="w-24 aspect-video object-cover rounded shrink-0" /> : <div className="w-24 aspect-video rounded bg-gray-200 dark:bg-gray-700 shrink-0" />}
+                                    <div className="min-w-0 flex-1">
+                                        <div className="font-semibold truncate">{x.videoTitle || x.projectName}</div>
+                                        <div className="text-xs text-gray-500">{new Date(x.publishDateTime).toLocaleDateString('vi-VN')} · {w.toLocaleString('vi-VN')} chữ (~{Math.round(w / WORDS_PER_MINUTE)} phút) · {x.status === ProjectStatus.Production ? 'Sản xuất' : x.status}</div>
+                                    </div>
+                                    <ExternalLink size={15} className="text-gray-400" />
+                                </button>
+                                <button onClick={() => setVoiceFor(x)} title="Tạo giọng đọc MP3 + phụ đề" className={`mr-3 flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border ${x.voice?.audioUrl ? 'border-green-500/50 text-green-700 dark:text-green-400' : 'border-gray-300 dark:border-gray-600'} hover:border-primary`}>
+                                    <Mic size={13} /> {x.voice?.audioUrl ? clock(x.voice.durationSec) : 'Giọng đọc'}
+                                </button>
+                            </div>
                         );
                     })}
                 </div>
                 <p className="text-xs text-gray-500 mt-2">Kịch bản được lưu thành dự án của kênh trên đám mây, xem và sửa ở đây hoặc trang Dự án. Bản đang viết dở được giữ tạm trên trình duyệt này.</p>
             </div>
+            {voiceFor && (
+                <VoiceStudio
+                    script={voiceFor.voiceoverScript || voiceFor.script || ''}
+                    lang={detectLanguage([(voiceFor.voiceoverScript || voiceFor.script || '').slice(0, 4000)], 'vi')}
+                    title={voiceFor.videoTitle || voiceFor.projectName}
+                    channel={channel}
+                    project={{ id: voiceFor.id, ownerId: channel.ownerId, voice: voiceFor.voice }}
+                    apiKeys={p.apiKeys}
+                    canEditChannel={p.canManageChannel(channel.id)}
+                    showToast={p.showToast}
+                    onClose={() => setVoiceFor(null)}
+                />
+            )}
         </div>
     );
 };

@@ -192,6 +192,7 @@ export interface Channel {
     roles?: Role[];
     rolePermissions?: Record<string, string[]>; // roleId -> permissions (mirror of roles, read by Firestore rules)
     log?: ChannelLog;
+    voiceProfile?: import('./services/tts/voices').VoiceProfile;   // fixed narration voice of the channel
 }
 
 export interface Project {
@@ -221,6 +222,7 @@ export interface Project {
     visualPrompts?: string;
     storage?: 'local' | 'cloud';
     scriptEngineId?: string; // written by a channel's Bộ máy kịch bản
+    voice?: import('./services/tts/storage').ProjectVoice;   // generated narration (MP3 + SRT + timing)
     tasks?: Record<string, boolean>;
     updatedAt?: any;
 }
@@ -301,6 +303,8 @@ export interface ApiKeys {
     openai: string;
     claude: string;
     youtube: string;
+    elevenlabs?: string;   // one or more keys, one per line
+    googleTts?: string;    // Google Cloud Text-to-Speech key(s)
 }
 
 // ===== SOP / Guides =====

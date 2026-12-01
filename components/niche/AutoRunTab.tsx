@@ -3,7 +3,12 @@ import { Play, Square, Loader, CheckCircle2, XCircle, Clock, Bot } from 'lucide-
 import { AIModel, AIProvider, ApiKeys, Channel, IdeaStatus, Project } from '../../types';
 import { NicheData } from './useWatchlist';
 import { WORDS_PER_MINUTE } from '../../services/competitorEngine';
-import { ScriptDraft, StopError, draftToProject, draftWords, newDraft, runScriptPipeline } from '../../services/scriptWriter';
+import { ScriptDraft, StopError, draftScriptText, draftToProject, draftWords, newDraft, runScriptPipeline } from '../../services/scriptWriter';
+import { buildFiles, narrationComplete, newNarration, runNarration } from '../../services/tts/engine';
+import { saveProjectVoice, uploadNarration } from '../../services/tts/storage';
+import { providerReady } from '../../services/tts/providers';
+import { voiceDisplay } from '../../services/tts/voices';
+import { clock } from '../../services/tts/subtitles';
 import { friendlyAIError } from '../../services/channelExpertReview';
 
 interface Props {
@@ -38,6 +43,8 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
     const [running, setRunning] = useState(false);
     const [progress, setProgress] = useState('');
     const stopRef = useRef(false);
+    const [autoVoice, setAutoVoice] = useState(() => { try { return localStorage.getItem('ytbhub-auto-voice') === '1'; } catch { return false; } });
+    useEffect(() => { try { localStorage.setItem('ytbhub-auto-voice', autoVoice ? '1' : '0'); } catch { /* ignore */ } }, [autoVoice]);
 
     useEffect(() => { if (defaultChannelId && !running) setChannelId(defaultChannelId); }, [defaultChannelId]);
     useEffect(() => { const e = enginesFor[0]; setEngineId(e?.id || ''); if (e) setMinutes(e.targetMinutes); setPicked(new Set()); }, [channelId, data.engines.length]);
@@ -82,7 +89,21 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
                     const id = await onSaveProjectDirect(draftToProject(d, engine.language));
                     if (!id) throw new Error('Không lưu được dự án.');
                     await onIdeaDone(q.channelId, item.ideaId);
-                    setItem(item.ideaId, { status: 'done', words: draftWords(d), message: 'Đã lưu thành dự án' });
+                    let voiceNote = '';
+                    const ch = channels.find(c => c.id === q.channelId);
+                    if (autoVoice && ch?.voiceProfile) {
+                        // narration + subtitles with the channel's fixed voice, saved to the project (Firebase Storage)
+                        try {
+                            const n = newNarration(draftScriptText(d, engine.language), ch.voiceProfile, engine.language);
+                            await runNarration(n, apiKeys, { onChunk: (done, total) => { setProgress(`Đang tạo giọng đọc ${done}/${total} đoạn…`); setItem(item.ideaId, { message: `Đang tạo giọng đọc ${done}/${total} đoạn…` }); } });
+                            if (!narrationComplete(n)) throw new Error('một số đoạn tạo giọng bị lỗi, mở dự án để tạo lại');
+                            const f = await buildFiles(n, { title: d.title, lang: engine.language, channel: ch.name });
+                            const urls = await uploadNarration({ ownerId: ch.ownerId, channelId: ch.id, projectId: id }, f, `giong-doc-${id}`);
+                            await saveProjectVoice(ch.ownerId, id, { provider: ch.voiceProfile.provider, voice: ch.voiceProfile.voiceLabel || ch.voiceProfile.voice, durationSec: +f.duration.toFixed(1), createdAt: new Date().toISOString(), ...urls });
+                            voiceNote = ` · giọng đọc ${clock(f.duration)} + phụ đề`;
+                        } catch (ve: any) { voiceNote = ` · giọng đọc lỗi: ${String(ve?.message || ve).slice(0, 120)}`; }
+                    }
+                    setItem(item.ideaId, { status: 'done', words: draftWords(d), message: `Đã lưu thành dự án${voiceNote}` });
                     update({ draft: null });
                     onScriptSaved?.(q.channelId);
                     ok++;
@@ -119,6 +140,13 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
                     <span className="text-xs text-gray-500 pb-2">≈ {(minutes * WORDS_PER_MINUTE).toLocaleString('vi-VN')} chữ/kịch bản · 3–6 phút mỗi kịch bản</span>
                 </div>
                 {enginesFor.length === 0 && <p className="text-sm text-yellow-700 dark:text-yellow-300">Kênh này chưa có Bộ máy kịch bản. Tạo ở tab "Bộ máy kịch bản" trước.</p>}
+                <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-1" checked={autoVoice} disabled={running} onChange={e => setAutoVoice(e.target.checked)} />
+                    <span>Tạo luôn giọng đọc MP3 + phụ đề sau mỗi kịch bản và lưu vào dự án
+                        <span className="block text-xs text-gray-500">{channel?.voiceProfile
+                            ? `Giọng của kênh: ${voiceDisplay(channel.voiceProfile)}${providerReady(channel.voiceProfile.provider, apiKeys) ? '' : ' — chưa có API key cho nhà cung cấp này'}. Cần bật Firebase Storage.`
+                            : 'Kênh chưa có giọng cố định: mở một dự án → "Tạo giọng đọc" → "Đặt làm giọng của kênh".'}</span></span>
+                </label>
             </div>
 
             {!running && !unfinished && (

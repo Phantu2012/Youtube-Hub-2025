@@ -8,6 +8,9 @@ import { StatsChart } from './StatsChart';
 import { X, Save, Trash2, Tag, Loader, Youtube, BarChart2, MessageSquare, ThumbsUp, Eye, FileText, Wand2, Image as ImageIcon, Calendar, Settings, UploadCloud, Sparkles, Mic, List, Clock, RotateCcw, Repeat, Info as InfoIcon, Code, Sheet, Copy, Move, Cloud, Laptop, Check } from 'lucide-react';
 import { GoogleGenAI } from "@google/genai";
 import { nextGeminiKey } from '../services/geminiKeys';
+import { VoiceStudio } from './voice/VoiceStudio';
+import { detectLanguage } from '../services/langDetect';
+import { clock } from '../services/tts/subtitles';
 import { useTranslation } from '../hooks/useTranslation';
 import { db } from '../firebase';
 
@@ -70,6 +73,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
     const { t, language } = useTranslation();
     const [activeTab, setActiveTab] = useState<ModalTab>('content');
     
+    const [voiceOpen, setVoiceOpen] = useState(false);
     const [formData, setFormData] = useState<Project>(() => {
         const initialData = {
             id: `local_${Date.now()}`,
@@ -865,7 +869,13 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                             )}
                             {canSeeField('voiceover_script') && (
                             <div className="relative group">
-                                <label htmlFor="voiceoverScript" className="font-semibold text-sm mb-1 block">{t('projectModal.voiceoverScript')}</label>
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label htmlFor="voiceoverScript" className="font-semibold text-sm block">{t('projectModal.voiceoverScript')}</label>
+                                    <div className="flex items-center gap-2">
+                                        {formData.voice?.audioUrl && <span className="text-xs text-green-600">Đã có giọng đọc {clock(formData.voice.durationSec)}</span>}
+                                        <button type="button" onClick={() => setVoiceOpen(true)} disabled={!(formData.voiceoverScript || '').trim()} title="Chuyển lời thoại thành giọng đọc MP3 kèm phụ đề" className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-white text-xs font-semibold disabled:opacity-40"><Mic size={13} /> Tạo giọng đọc</button>
+                                    </div>
+                                </div>
                                 <textarea id="voiceoverScript" name="voiceoverScript" value={formData.voiceoverScript} onChange={handleInputChange} disabled={!hasPermission('edit_voiceover_script')} placeholder={t('projectModal.voiceoverScriptPlaceholder')} rows={12} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />
                                 <button type="button" onClick={() => handleCopyField(formData.voiceoverScript, 'voiceoverScript')} title={t('common.copy')} className="absolute top-8 right-1 p-1.5 text-gray-400 hover:text-primary rounded-md opacity-0 group-hover:opacity-100 transition-opacity bg-light-bg/80 dark:bg-dark-bg/80">
                                     {copiedField === 'voiceoverScript' ? <Check size={16} className="text-green-500" /> : <Copy size={16} />}
@@ -958,6 +968,20 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                     </button>
                 </div>
             </form>
+                    {voiceOpen && (
+                <VoiceStudio
+                    script={formData.voiceoverScript || ''}
+                    lang={detectLanguage([(formData.voiceoverScript || '').slice(0, 4000)], 'vi')}
+                    title={formData.videoTitle || formData.projectName}
+                    channel={channels.find(c => c.id === formData.channelId)}
+                    project={formData.id && !formData.id.startsWith('local_') && channels.find(c => c.id === formData.channelId) ? { id: formData.id, ownerId: channels.find(c => c.id === formData.channelId)!.ownerId, voice: formData.voice } : null}
+                    apiKeys={apiKeys}
+                    canEditChannel={channels.find(c => c.id === formData.channelId)?.ownerId === currentUser?.uid || userPermissions.includes('manage_channel_settings' as Permission)}
+                    showToast={showToast}
+                    onClose={() => setVoiceOpen(false)}
+                    onVoiceSaved={v => setFormData(f => ({ ...f, voice: v }))}
+                />
+            )}
         </div>
     );
 };
