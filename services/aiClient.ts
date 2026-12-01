@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { AIProvider, ChannelVideo } from '../types';
-import { geminiChain, isRetryableModelError, normalizeModel } from './modelCatalog';
+import { geminiChain, normalizeModel } from './modelCatalog';
+import { classifyGeminiError, markSick, rotatedKeys } from './geminiKeys';
 
 // Shared multimodal AI call (Gemini / OpenAI / Claude) + thumbnail fetching.
 
@@ -42,7 +43,6 @@ const geminiSick = new Map<string, number>();
 export const callAI = async (provider: AIProvider, model: string, apiKey: string, prompt: string, thumbs: ThumbImage[], opts: CallOptions = {}): Promise<string> => {
     const json = opts.json !== false;
     if (provider === 'gemini') {
-        const ai = new GoogleGenAI({ apiKey });
         const parts: any[] = [];
         if (opts.youtubeUrl) parts.push({ fileData: { fileUri: opts.youtubeUrl, mimeType: 'video/mp4' } });
         parts.push({ text: prompt });
@@ -55,26 +55,35 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
         else if (json) config.responseMimeType = 'application/json';
         if (opts.maxTokens) config.maxOutputTokens = opts.maxTokens;
         if (opts.youtubeUrl) config.mediaResolution = 'MEDIA_RESOLUTION_LOW';
-        // Chosen model first, then current fallbacks (overloaded / retired / out of free quota)
+        // Chosen model first, then current fallbacks; for each model every Gemini key in rotation.
         let lastErr: any = null;
         const chain = geminiChain(model);
-        // skip models that just failed (overloaded/quota) for a while, so every call doesn't waste time on them
         const now = Date.now();
         const healthy = chain.filter(m => !(geminiSick.get(m)! > now));
         for (const m of healthy.length ? healthy : chain) {
-            for (let attempt = 0; attempt < 2; attempt++) {
-                try {
-                    const res = await ai.models.generateContent({ model: m, contents: [{ role: 'user', parts }], config });
-                    if (m !== normalizeModel(model, 'gemini')) console.info(`[AI] ${model} không dùng được, đã chuyển sang ${m}`);
-                    return res.text || '';
-                } catch (e: any) {
-                    lastErr = e;
-                    const msg = String(e?.message || e);
-                    if (!isRetryableModelError(msg)) throw e;
-                    if (/503|overloaded|high demand|UNAVAILABLE/i.test(msg) && attempt === 0 && healthy.length <= 1) { await new Promise(r => setTimeout(r, 2500)); continue; }
-                    geminiSick.set(m, Date.now() + (/429|quota|RESOURCE_EXHAUSTED/i.test(msg) ? 30 : 10) * 60_000);
-                    break; // next model
+            const keys = rotatedKeys(apiKey, m);
+            if (!keys.length) throw new Error('Chưa có API key Gemini. Vào Cài đặt để nhập.');
+            let nextModel = false;
+            for (const k of keys) {
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    try {
+                        const res = await new GoogleGenAI({ apiKey: k }).models.generateContent({ model: m, contents: [{ role: 'user', parts }], config });
+                        if (m !== normalizeModel(model, 'gemini')) console.info(`[AI] ${model} không dùng được, đã chuyển sang ${m}`);
+                        return res.text || '';
+                    } catch (e: any) {
+                        lastErr = e;
+                        const kind = classifyGeminiError(String(e?.message || e));
+                        if (kind === 'quota') { markSick(`${k}|${m}`, 30); break; }          // next key, same model
+                        if (kind === 'badkey') { markSick(k, 60); break; }                   // next key
+                        if (kind === 'overload') {
+                            if (attempt === 0 && healthy.length <= 1) { await new Promise(r => setTimeout(r, 2500)); continue; }
+                            geminiSick.set(m, Date.now() + 10 * 60_000); nextModel = true; break;  // overload is per model
+                        }
+                        if (kind === 'model') { nextModel = true; break; }
+                        throw e;
+                    }
                 }
+                if (nextModel) break;
             }
         }
         throw lastErr;

@@ -4,6 +4,7 @@ import { EngineStudio } from './automation/EngineStudio';
 import { NicheData } from './niche/useWatchlist';
 import { ScriptRequest } from './niche/EngineTab';
 import { geminiChain, isRetryableModelError, normalizeModel } from '../services/modelCatalog';
+import { callAI } from '../services/aiClient';
 import React, { useState, useEffect, useRef } from 'react';
 import { GoogleGenAI } from "@google/genai";
 import { Channel, ChannelDna, Project, ProjectStatus, ToastMessage, AutomationStep, AutomationStepStatus, YouTubeVideoDetails, ApiKeys, AIProvider, AIModel, Idea, Dream100Video } from '../types';
@@ -379,32 +380,9 @@ export const AutomationEngine: React.FC<AutomationEngineProps> = ({ channels, on
             try {
                 let output = '';
                 if (providerToUse === 'gemini') {
-                    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelToUse}:generateContent?key=${aiApiKey}`;
-                    const payload: any = {
-                        contents: [{ parts: [{ text: prompt }] }]
-                    };
-                    
-                    // Bật tính năng Deep Research (Google Search grounding) cho bước 2
-                    if (step.id === 2) {
-                        payload.tools = [{ google_search: {} }];
-                    }
-                    
-                    const response = await fetch(endpoint, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-                    
-                    if (!response.ok) {
-                        const errorData = await response.json().catch(() => ({}));
-                        throw new Error(`Gemini API Error: ${errorData.error?.message || response.statusText}`);
-                    }
-                    
-                    const data = await response.json();
-                    if (!data.candidates?.[0]?.content?.parts?.[0]?.text) {
-                        throw new Error('Gemini API returned an unexpected or empty response format.');
-                    }
-                    output = data.candidates[0].content.parts[0].text.trim();
+                    // rotates across all Gemini keys (skips keys out of quota) and falls back across models
+                    output = (await callAI('gemini', modelToUse, aiApiKey, prompt, [], { json: false, googleSearch: step.id === 2 })).trim();
+                    if (!output) throw new Error('Gemini API returned an empty response.');
                 } else if (providerToUse === 'openai') { 
                     const response = await fetch('https://api.openai.com/v1/chat/completions', {
                         method: 'POST',

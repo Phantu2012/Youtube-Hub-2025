@@ -4,6 +4,7 @@ import { NicheChannel } from './nicheService';
 import { StyleFormula, formulaToText } from './styleFormulaService';
 import { apiGet } from './channelAnalyticsService';
 import { GEMINI_IMAGE_MODELS } from './modelCatalog';
+import { classifyGeminiError, markSick, maskKey, rotatedKeys } from './geminiKeys';
 import { ThumbImage, blobToBase64, callAI, parseJsonLoose } from './aiClient';
 
 // "Bộ khởi tạo kênh": a full launch kit for a NEW channel inspired by (not copying) a chosen channel.
@@ -297,20 +298,26 @@ export const fitToSize = async (dataUrl: string, w: number, h: number): Promise<
 export const generateImageRaw = async (p: string, aspect: '1:1' | '16:9', apiKeys: ApiKeys, preferred: AIProvider): Promise<string> => {
     const errors: string[] = [];
     const tryGemini = async () => {
-        const ai = new GoogleGenAI({ apiKey: apiKeys.gemini });
         for (const m of GEMINI_IMAGE_MODELS) {
-            try {
-                const r: any = await ai.models.generateContent({
-                    model: m,
-                    contents: [{ role: 'user', parts: [{ text: `${p}\nAspect ratio ${aspect}.` }] }],
-                    config: { responseModalities: ['IMAGE', 'TEXT'], imageConfig: { aspectRatio: aspect } } as any,
-                });
-                const part = r?.candidates?.[0]?.content?.parts?.find((x: any) => x.inlineData?.data);
-                if (part) return `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
-                errors.push(`${m}: không trả về ảnh`);
-            } catch (e: any) {
-                const msg = String(e?.message || e);
-                errors.push(/429|quota|RESOURCE_EXHAUSTED/i.test(msg) ? `${m}: key miễn phí không được tạo ảnh (cần bật thanh toán trong Google AI Studio)` : `${m}: ${msg.slice(0, 120)}`);
+            for (const k of rotatedKeys(apiKeys.gemini, m)) {   // every Gemini key, skipping ones out of quota
+                try {
+                    const r: any = await new GoogleGenAI({ apiKey: k }).models.generateContent({
+                        model: m,
+                        contents: [{ role: 'user', parts: [{ text: `${p}\nAspect ratio ${aspect}.` }] }],
+                        config: { responseModalities: ['IMAGE', 'TEXT'], imageConfig: { aspectRatio: aspect } } as any,
+                    });
+                    const part = r?.candidates?.[0]?.content?.parts?.find((x: any) => x.inlineData?.data);
+                    if (part) return `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
+                    errors.push(`${m}: không trả về ảnh`);
+                    break;
+                } catch (e: any) {
+                    const msg = String(e?.message || e);
+                    const kind = classifyGeminiError(msg);
+                    if (kind === 'quota') { markSick(`${k}|${m}`, 30); errors.push(`${m} (${maskKey(k)}): key hết lượt hoặc key miễn phí không được tạo ảnh`); continue; }
+                    if (kind === 'badkey') { markSick(k, 60); errors.push(`${maskKey(k)}: key không hợp lệ`); continue; }
+                    errors.push(`${m}: ${msg.slice(0, 120)}`);
+                    break;
+                }
             }
         }
         return null;

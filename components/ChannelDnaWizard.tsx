@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { GoogleGenAI } from "@google/genai";
+import { nextGeminiKey } from '../services/geminiKeys';
 import { X, ArrowLeft, ArrowRight, Wand2, Loader, Sparkles, RefreshCw, Check, XCircle, BookOpen } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import { ApiKeys, AIProvider, AIModel } from '../types';
@@ -103,7 +104,7 @@ export const ChannelDnaWizard: React.FC<ChannelDnaWizardProps> = ({ isOpen, onCl
         try {
             let output = '';
             if (selectedProvider === 'gemini') {
-                const ai = new GoogleGenAI({ apiKey: aiApiKey });
+                const ai = new GoogleGenAI({ apiKey: nextGeminiKey(aiApiKey, selectedModel) });
                 const response = await ai.models.generateContent({ model: selectedModel, contents: prompt });
                 output = response.text;
             } else { // OpenAI

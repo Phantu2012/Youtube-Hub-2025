@@ -7,6 +7,7 @@ import { fetchVideoStats } from '../services/youtubeService';
 import { StatsChart } from './StatsChart';
 import { X, Save, Trash2, Tag, Loader, Youtube, BarChart2, MessageSquare, ThumbsUp, Eye, FileText, Wand2, Image as ImageIcon, Calendar, Settings, UploadCloud, Sparkles, Mic, List, Clock, RotateCcw, Repeat, Info as InfoIcon, Code, Sheet, Copy, Move, Cloud, Laptop, Check } from 'lucide-react';
 import { GoogleGenAI } from "@google/genai";
+import { nextGeminiKey } from '../services/geminiKeys';
 import { useTranslation } from '../hooks/useTranslation';
 import { db } from '../firebase';
 
@@ -434,7 +435,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
         try {
             let result = '';
             if (selectedProvider === 'gemini') {
-                const ai = new GoogleGenAI({ apiKey: aiApiKey });
+                const ai = new GoogleGenAI({ apiKey: nextGeminiKey(aiApiKey, selectedModel) });
                 const response = await ai.models.generateContent({ model: selectedModel, contents: prompt });
                 result = response.text;
             } else if (selectedProvider === 'openai') { 
