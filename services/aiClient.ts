@@ -36,6 +36,9 @@ export interface CallOptions {
     imageDetail?: 'low' | 'high';  // OpenAI image detail (default low)
 }
 
+/** Gemini models that recently failed → time until they are tried again. */
+const geminiSick = new Map<string, number>();
+
 export const callAI = async (provider: AIProvider, model: string, apiKey: string, prompt: string, thumbs: ThumbImage[], opts: CallOptions = {}): Promise<string> => {
     const json = opts.json !== false;
     if (provider === 'gemini') {
@@ -54,7 +57,11 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
         if (opts.youtubeUrl) config.mediaResolution = 'MEDIA_RESOLUTION_LOW';
         // Chosen model first, then current fallbacks (overloaded / retired / out of free quota)
         let lastErr: any = null;
-        for (const m of geminiChain(model)) {
+        const chain = geminiChain(model);
+        // skip models that just failed (overloaded/quota) for a while, so every call doesn't waste time on them
+        const now = Date.now();
+        const healthy = chain.filter(m => !(geminiSick.get(m)! > now));
+        for (const m of healthy.length ? healthy : chain) {
             for (let attempt = 0; attempt < 2; attempt++) {
                 try {
                     const res = await ai.models.generateContent({ model: m, contents: [{ role: 'user', parts }], config });
@@ -64,7 +71,8 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
                     lastErr = e;
                     const msg = String(e?.message || e);
                     if (!isRetryableModelError(msg)) throw e;
-                    if (/503|overloaded|high demand|UNAVAILABLE/i.test(msg) && attempt === 0) { await new Promise(r => setTimeout(r, 2500)); continue; }
+                    if (/503|overloaded|high demand|UNAVAILABLE/i.test(msg) && attempt === 0 && healthy.length <= 1) { await new Promise(r => setTimeout(r, 2500)); continue; }
+                    geminiSick.set(m, Date.now() + (/429|quota|RESOURCE_EXHAUSTED/i.test(msg) ? 30 : 10) * 60_000);
                     break; // next model
                 }
             }
