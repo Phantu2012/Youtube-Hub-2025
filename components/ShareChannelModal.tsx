@@ -3,6 +3,7 @@ import { Channel, User, Role } from '../types';
 import { X, Send, Loader, Trash2, Crown, Edit } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import { db, firebase } from '../firebase';
+import { findProfileByEmail, getProfiles } from '../services/publicProfiles';
 import { getChannelRoles } from '../utils/permissions';
 
 interface ShareChannelModalProps {
@@ -31,13 +32,8 @@ export const ShareChannelModal: React.FC<ShareChannelModalProps> = ({ isOpen, on
         const memberUids = Object.keys(channel.members);
         if (memberUids.length > 0) {
             const fetchMembers = async () => {
-                // Firestore 'in' queries accept at most 30 values, so fetch in chunks
-                const chunks: string[][] = [];
-                for (let i = 0; i < memberUids.length; i += 30) chunks.push(memberUids.slice(i, i + 30));
-                const snaps = await Promise.all(chunks.map(chunk =>
-                    db.collection('users').where(firebase.firestore.FieldPath.documentId(), 'in', chunk).get()));
-                const memberData = snaps.flatMap(snap => snap.docs.map(doc => ({ uid: doc.id, ...doc.data() }))) as User[];
-                setMembers(memberData);
+                const profiles = await getProfiles(memberUids);
+                setMembers(profiles.map(pr => ({ uid: pr.uid, name: pr.name, email: pr.email, avatar: pr.avatar || '', status: 'active', expiresAt: null })) as User[]);
             };
             fetchMembers();
         } else {
@@ -56,15 +52,14 @@ export const ShareChannelModal: React.FC<ShareChannelModalProps> = ({ isOpen, on
 
         setIsInviting(true);
         try {
-            const userQuery = await db.collection('users').where('email', '==', inviteEmail.trim()).limit(1).get();
+            const invitedUser = await findProfileByEmail(inviteEmail);
 
-            if (userQuery.empty) {
+            if (!invitedUser) {
                 showToast(t('toasts.userNotFound'), 'error');
                 return;
             }
 
-            const invitedUser = userQuery.docs[0];
-            const invitedUserId = invitedUser.id;
+            const invitedUserId = invitedUser.uid;
 
             if (channel.members[invitedUserId]) {
                 showToast(t('toasts.userAlreadyMember'), 'error');

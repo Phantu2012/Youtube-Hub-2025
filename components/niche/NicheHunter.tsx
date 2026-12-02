@@ -253,6 +253,11 @@ export const NicheHunter: React.FC<Props> = (props) => {
 
     const [reopening, setReopening] = useState<string | null>(null);
     const reopenHistory = async (h: NicheSearchRecord) => {
+        if (h.expired) {
+            setQuery(h.query); setShowHistory(false);
+            showToast('Kết quả lần tìm này đã quá 30 ngày nên được xóa theo chính sách YouTube. Từ khóa đã được điền lại, bấm "Tìm kênh" để tìm mới.', 'info');
+            return;
+        }
         setReopening(h.id);
         const saved = h.results || await data.loadHistoryResults(h.id).catch(() => null);
         setReopening(null);

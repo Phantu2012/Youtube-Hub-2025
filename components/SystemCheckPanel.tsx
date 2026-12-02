@@ -1,6 +1,7 @@
+import { loadApiKeys } from '../utils/keyStore';
 
 import React, { useState, useEffect } from 'react';
-import { db, firebaseConfig, firebase } from '../firebase';
+import { db, firebaseConfig, firebase, auth } from '../firebase';
 import { useTranslation } from '../hooks/useTranslation';
 import { Loader, CheckCircle, XCircle, AlertTriangle, ExternalLink } from 'lucide-react';
 import { User } from '../types';
@@ -86,8 +87,7 @@ export const SystemCheckPanel: React.FC<SystemCheckPanelProps> = ({ user }) => {
             // 4. API Keys Check
             results.push({ id: 'apiKeys', titleKey: 'adminPanel.systemCheck.apiKeys.title', status: 'pending', messageKey: '' });
             setChecks([...results]);
-            const storedKeys = localStorage.getItem('api-keys');
-            const keys = storedKeys ? JSON.parse(storedKeys) : {};
+            const keys: any = loadApiKeys(auth.currentUser?.uid);
             const youtubeKeyPresent = keys.youtube && keys.youtube.length > 5;
             results[3].status = youtubeKeyPresent ? 'ok' : 'warning';
             results[3].messageKey = youtubeKeyPresent ? 'adminPanel.systemCheck.apiKeys.ok' : 'adminPanel.systemCheck.apiKeys.warning';

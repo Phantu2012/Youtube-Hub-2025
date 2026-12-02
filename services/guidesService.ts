@@ -3,6 +3,7 @@ import TurndownService from 'turndown';
 // @ts-ignore — no type definitions published
 import { gfm } from 'turndown-plugin-gfm';
 import { db } from '../firebase';
+import { findProfileByEmail, getProfiles } from './publicProfiles';
 import { Channel, Guide, GuideProgress, GuideShareInfo, User } from '../types';
 
 // SOP guides: written by an owner, shared read-only with chosen staff.
@@ -97,18 +98,13 @@ export const loadStaffCandidates = async (channels: Channel[], me: User): Promis
         if (c.ownerId) ids.add(c.ownerId);
     });
     ids.delete(me.uid);
-    const docs = await Promise.all([...ids].map(id => db.collection('users').doc(id).get().catch(() => null)));
-    return docs
-        .filter((d: any) => d && d.exists)
-        .map((d: any) => ({ uid: d.id, name: d.data().name || d.data().email || d.id, email: d.data().email || '' }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+    const profiles = await getProfiles([...ids]);
+    return profiles.map(p => ({ uid: p.uid, name: p.name, email: p.email })).sort((a, b) => a.name.localeCompare(b.name));
 };
 
 export const findUserByEmail = async (email: string): Promise<(GuideShareInfo & { uid: string }) | null> => {
-    const q = await db.collection('users').where('email', '==', email.trim()).limit(1).get();
-    if (q.empty) return null;
-    const d = q.docs[0];
-    return { uid: d.id, name: d.data().name || email, email: d.data().email || email };
+    const p = await findProfileByEmail(email);
+    return p ? { uid: p.uid, name: p.name || email, email: p.email || email } : null;
 };
 
 // ===== Paste from Gemini / ChatGPT / Docs: HTML -> Markdown (tables kept) =====
@@ -150,9 +146,13 @@ const flattenCells = (root: HTMLElement) => {
     });
 };
 
-export const htmlToMarkdown = (html: string, doc: Document = document): string => {
-    const wrap = doc.createElement('div');
-    wrap.innerHTML = html;
+export const htmlToMarkdown = (html: string, _doc?: Document): string => {
+    // Parse in an inert document: scripts and event handlers (e.g. <img onerror>) in pasted HTML never run.
+    const doc = new DOMParser().parseFromString(`<!DOCTYPE html><body><div id="w"></div></body>`, 'text/html');
+    const wrap = doc.getElementById('w')!;
+    const parsed = new DOMParser().parseFromString(html, 'text/html');
+    parsed.querySelectorAll('script, style, iframe, object, embed, link, meta').forEach(n => n.remove());
+    Array.from(parsed.body.childNodes).forEach(n => wrap.appendChild(doc.importNode(n, true)));
     flattenCells(wrap);
     // Tables without <thead> are not converted by the gfm plugin — promote the first row.
     wrap.querySelectorAll('table').forEach(t => {

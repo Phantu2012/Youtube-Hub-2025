@@ -1,6 +1,9 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { auth, db, googleProvider, firebase } from './firebase';
+import { getProfiles, syncMyProfile } from './services/publicProfiles';
+import { loadApiKeys, saveApiKeys } from './utils/keyStore';
+import { runYoutubeRetention } from './services/youtubeRetention';
 import { User, Channel, Project, ApiKeys, AIProvider, AIModel, ToastMessage, AutomationStep, Idea, IdeaStatus, Dream100Video, Dream100VideoStatus, Role, ProjectStatus } from './types';
 import { NicheHunter } from './components/niche/NicheHunter';
 import { useNicheData } from './components/niche/useWatchlist';
@@ -118,10 +121,7 @@ const App: React.FC = () => {
     const [missingIndexError, setMissingIndexError] = useState<{ message: string, url: string | null } | null>(null);
 
     // Settings State
-    const [apiKeys, setApiKeys] = useState<ApiKeys>(() => {
-        const stored = localStorage.getItem('api-keys');
-        return stored ? JSON.parse(stored) : { gemini: '', openai: '', claude: '', youtube: '' };
-    });
+    const [apiKeys, setApiKeys] = useState<ApiKeys>(() => loadApiKeys(null));
     const [selectedProvider, setSelectedProvider] = useState<AIProvider>(() => (localStorage.getItem('ai-provider') as AIProvider) || 'gemini');
     const [selectedModel, setSelectedModel] = useState<AIModel>(() => normalizeModel(localStorage.getItem('ai-model') || '', localStorage.getItem('ai-provider') || 'gemini'));
     const [globalAutomationSteps, setGlobalAutomationSteps] = useState<AutomationStep[]>(DEFAULT_AUTOMATION_STEPS);
@@ -163,6 +163,7 @@ const App: React.FC = () => {
                     if (userDoc.exists) {
                         const userData = userDoc.data() as User;
                         setUser({ ...userData, uid: firebaseUser.uid });
+                        if (userData.status === 'active' || userData.isAdmin) syncMyProfile({ uid: firebaseUser.uid, name: userData.name || firebaseUser.displayName || '', email: userData.email || firebaseUser.email || '', avatar: userData.avatar || firebaseUser.photoURL || '' });
                     } else {
                         // New user, create profile
                         const newUser: User = {
@@ -188,6 +189,16 @@ const App: React.FC = () => {
         });
         return () => unsubscribe();
     }, []);
+
+    // YouTube data older than 30 days is refreshed or removed (YouTube API policy), at most once a day
+    useEffect(() => {
+        if (!user?.uid || !(user.status === 'active' || user.isAdmin)) return;
+        const t = window.setTimeout(() => runYoutubeRetention(user.uid, apiKeys.youtube), 15000);
+        return () => window.clearTimeout(t);
+    }, [user?.uid, user?.status]);
+
+    // Each account has its own API keys on this browser
+    useEffect(() => { if (user?.uid) setApiKeys(loadApiKeys(user.uid)); }, [user?.uid]);
 
     // Fetch Global Automation Steps
     useEffect(() => {
@@ -346,10 +357,10 @@ const App: React.FC = () => {
              
              chunks.forEach(async (chunk) => {
                  try {
-                     const usersSnap = await db.collection('users').where(firebase.firestore.FieldPath.documentId(), 'in', chunk).get();
+                     const profiles = await getProfiles(chunk);
                      const membersMap: Record<string, User> = {};
-                     usersSnap.docs.forEach(doc => {
-                         membersMap[doc.id] = { uid: doc.id, ...doc.data() } as User;
+                     profiles.forEach(pr => {
+                         membersMap[pr.uid] = { uid: pr.uid, name: pr.name, email: pr.email, avatar: pr.avatar || '', status: 'active', expiresAt: null } as User;
                      });
                      setChannelMembers(prev => ({...prev, ...membersMap}));
                  } catch (e) { console.error("Error fetching members", e); }
@@ -403,7 +414,7 @@ const App: React.FC = () => {
         setSelectedProvider(newSettings.selectedProvider);
         setSelectedModel(newSettings.selectedModel);
         
-        localStorage.setItem('api-keys', JSON.stringify(newSettings.apiKeys));
+        saveApiKeys(user?.uid, newSettings.apiKeys);
         localStorage.setItem('ai-provider', newSettings.selectedProvider);
         localStorage.setItem('ai-model', newSettings.selectedModel);
         

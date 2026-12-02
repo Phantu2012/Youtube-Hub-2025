@@ -159,9 +159,11 @@ export const localDateKey = (d = new Date()): string => {
 };
 
 /** Adds/replaces today's snapshot, keeping at most `keep` days. */
-export const mergeSnapshot = (history: ChannelStatsSnapshot[] | undefined, stats: ChannelStats, keep = 400): ChannelStatsSnapshot[] => {
+export const mergeSnapshot = (history: ChannelStatsSnapshot[] | undefined, stats: ChannelStats, keep = 30): ChannelStatsSnapshot[] => {
+    // YouTube API policy: statistics are kept for at most 30 days
     const today = localDateKey();
-    const rest = (history || []).filter(h => h.date !== today);
+    const cutoff = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+    const rest = (history || []).filter(h => h.date !== today && h.date >= cutoff);
     return [...rest, { date: today, ...stats }]
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(-keep);

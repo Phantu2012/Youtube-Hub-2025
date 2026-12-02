@@ -9,8 +9,19 @@ service cloud.firestore {
     // ===== Helpers =====
     function signedIn() { return request.auth != null; }
 
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+
     function isAdmin() {
-      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
+      return signedIn() && me().get('isAdmin', false) == true;
+    }
+
+    // Approved account that has not expired (admins are always active)
+    function isActive() {
+      return signedIn() && (
+        me().get('isAdmin', false) == true ||
+        (me().get('status', '') == 'active'
+          && (me().get('expiresAt', null) == null || (me().expiresAt is timestamp && me().expiresAt > request.time)))
+      );
     }
 
     // ch = channel document data
@@ -50,87 +61,106 @@ service cloud.firestore {
     }
 
     // ===== Users =====
+    // A user may create their own profile only as "pending", and may never change
+    // their own status, expiry or admin flag. Other people's profiles: admins only.
     match /users/{userId} {
-      allow write: if request.auth.uid == userId;
-      allow get: if signedIn();
-      allow list, update: if isAdmin();
+      allow get: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.get('status', '') == 'pending'
+        && request.resource.data.get('isAdmin', false) == false
+        && request.resource.data.get('expiresAt', null) == null;
+      allow update: if isAdmin()
+        || (signedIn() && request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'expiresAt', 'isAdmin']));
+      allow delete: if isAdmin();
+    }
+
+    // Name / email / avatar only, so teammates can find and show each other.
+    // Readable by active accounts; written by the person themselves (own email) or an admin.
+    match /public_profiles/{userId} {
+      allow read: if isActive();
+      allow write: if isAdmin()
+        || (signedIn() && request.auth.uid == userId
+            && request.resource.data.keys().hasOnly(['name', 'email', 'emailLower', 'avatar', 'updatedAt'])
+            && request.resource.data.get('emailLower', '') == request.auth.token.get('email', '').lower());
     }
 
     // Niche hunting: watchlist, formulas, search history, channel kits (private to each user)
     match /users/{userId}/niche_watchlist/{itemId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isActive() && request.auth.uid == userId;
     }
     match /users/{userId}/style_formulas/{itemId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isActive() && request.auth.uid == userId;
     }
     match /users/{userId}/niche_searches/{itemId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isActive() && request.auth.uid == userId;
     }
     match /users/{userId}/niche_search_results/{itemId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isActive() && request.auth.uid == userId;
     }
     match /users/{userId}/channel_kits/{itemId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isActive() && request.auth.uid == userId;
     }
     match /users/{userId}/script_engines/{itemId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isActive() && request.auth.uid == userId;
     }
     match /users/{userId}/channel_launches/{itemId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isActive() && request.auth.uid == userId;
     }
 
     // ===== SOP guides =====
     // Owner writes; people listed in sharedWith (and admins) can read.
     match /guides/{guideId} {
-      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
-      allow read: if signedIn() && (resource.data.ownerId == request.auth.uid
+      allow create: if isActive() && request.resource.data.ownerId == request.auth.uid;
+      allow read: if isActive() && (resource.data.ownerId == request.auth.uid
         || request.auth.uid in resource.data.sharedWith || isAdmin());
-      allow update: if signedIn() && resource.data.ownerId == request.auth.uid
+      allow update: if isActive() && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == request.auth.uid;
-      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow delete: if isActive() && resource.data.ownerId == request.auth.uid;
 
       // Each reader's ticks and "I have read it" confirmation
       match /progress/{uid} {
         function guide() { return get(/databases/$(database)/documents/guides/$(guideId)).data; }
-        allow read: if signedIn() && (request.auth.uid == uid || guide().ownerId == request.auth.uid);
-        allow write: if signedIn() && request.auth.uid == uid
+        allow read: if isActive() && (request.auth.uid == uid || guide().ownerId == request.auth.uid);
+        allow write: if isActive() && request.auth.uid == uid
           && (request.auth.uid in guide().sharedWith || guide().ownerId == request.auth.uid);
-        allow delete: if signedIn() && guide().ownerId == request.auth.uid;
+        allow delete: if isActive() && guide().ownerId == request.auth.uid;
       }
     }
 
     // ===== System settings =====
     match /system_settings/{settingId} {
-      allow read: if signedIn();
+      allow read: if isActive();
       allow write: if isAdmin();
     }
 
     // ===== Channels =====
     match /users/{ownerId}/channels/{channelId} {
-      allow create, delete: if request.auth.uid == ownerId;
-      allow list: if request.auth.uid == ownerId;
-      allow get: if request.auth.uid == ownerId || isMemberOf(resource.data);
-      allow update: if request.auth.uid == ownerId
+      allow create, delete: if isActive() && request.auth.uid == ownerId;
+      allow list: if isActive() && request.auth.uid == ownerId;
+      allow get: if isActive() && (request.auth.uid == ownerId || isMemberOf(resource.data));
+      allow update: if isActive() && (request.auth.uid == ownerId
         || (hasPerm(resource.data, 'manage_channel_settings')
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(memberEditableChannelFields()))
         // Admin may save the latest AI expert review on channels shared with them
         || (isAdmin() && isMemberOf(resource.data)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expertReview']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expertReview'])));
 
       // AI expert review history: everyone the channel is shared with can read it;
       // only the owner, or an admin the channel is shared with, can add a review.
       match /reviews/{reviewId} {
         function channelData() { return get(/databases/$(database)/documents/users/$(ownerId)/channels/$(channelId)).data; }
-        allow read: if request.auth.uid == ownerId || isAdmin() || isMemberOf(channelData());
-        allow create: if request.auth.uid == ownerId || (isAdmin() && isMemberOf(channelData()));
-        allow update, delete: if request.auth.uid == ownerId;
+        allow read: if isActive() && (request.auth.uid == ownerId || isAdmin() || isMemberOf(channelData()));
+        allow create: if isActive() && (request.auth.uid == ownerId || (isAdmin() && isMemberOf(channelData())));
+        allow update, delete: if isActive() && request.auth.uid == ownerId;
       }
     }
 
     // Collection-group query used to find channels shared with me
     match /{path=**}/channels/{channelId} {
-      allow list: if signedIn() && request.auth.uid in resource.data.memberIds;
-      allow get: if isMemberOf(resource.data);
+      allow list: if isActive() && request.auth.uid in resource.data.memberIds;
+      allow get: if isActive() && isMemberOf(resource.data);
     }
 
     // ===== Projects =====
@@ -140,22 +170,22 @@ service cloud.firestore {
       function channelOf(cid) { return get(channelPath(cid)).data; }
       function channelExists(cid) { return cid is string && exists(channelPath(cid)); }
 
-      allow read: if isOwner()
+      allow read: if isActive() && (isOwner()
         || (resource != null && channelExists(resource.data.get('channelId', null))
-            && isMemberOf(channelOf(resource.data.channelId)));
+            && isMemberOf(channelOf(resource.data.channelId))));
 
-      allow create: if isOwner()
+      allow create: if isActive() && (isOwner()
         || (channelExists(request.resource.data.get('channelId', null))
-            && hasAnyPerm(channelOf(request.resource.data.channelId), ['edit_project_name', 'action_copy_project', 'action_move_project']));
+            && hasAnyPerm(channelOf(request.resource.data.channelId), ['edit_project_name', 'action_copy_project', 'action_move_project'])));
 
-      allow update: if isOwner()
+      allow update: if isActive() && (isOwner()
         || (resource != null && channelExists(resource.data.get('channelId', null))
             && request.resource.data.channelId == resource.data.channelId
-            && hasAnyPerm(channelOf(resource.data.channelId), editPerms()));
+            && hasAnyPerm(channelOf(resource.data.channelId), editPerms())));
 
-      allow delete: if isOwner()
+      allow delete: if isActive() && (isOwner()
         || (resource != null && channelExists(resource.data.get('channelId', null))
-            && hasAnyPerm(channelOf(resource.data.channelId), ['action_delete_project', 'action_move_project']));
+            && hasAnyPerm(channelOf(resource.data.channelId), ['action_delete_project', 'action_move_project'])));
 
       // Large fields stored in a sub-collection
       match /data/{dataId} {
@@ -163,10 +193,10 @@ service cloud.firestore {
         function projectChannelId() {
           return exists(projectPath()) ? get(projectPath()).data.get('channelId', null) : null;
         }
-        allow read: if isOwner()
-          || (channelExists(projectChannelId()) && isMemberOf(channelOf(projectChannelId())));
-        allow write: if isOwner()
-          || (channelExists(projectChannelId()) && hasAnyPerm(channelOf(projectChannelId()), editPerms()));
+        allow read: if isActive() && (isOwner()
+          || (channelExists(projectChannelId()) && isMemberOf(channelOf(projectChannelId()))));
+        allow write: if isActive() && (isOwner()
+          || (channelExists(projectChannelId()) && hasAnyPerm(channelOf(projectChannelId()), editPerms())));
       }
     }
   }

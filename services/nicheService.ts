@@ -457,10 +457,11 @@ export interface NicheSearchRecord {
     id: string;
     at: string;
     query: NicheQuery;
-    similarOf?: { id: string; title: string };
+    similarOf?: { id: string; title: string } | null;
     resultCount: number;
     topChannels: string[];          // titles, for the list
     results?: NicheChannel[];       // trimmed copy (stored separately in niche_search_results)
+    expired?: boolean;              // > 30 days: YouTube data removed, query kept
 }
 
 export interface NicheSearchResults { id: string; results: NicheChannel[] }

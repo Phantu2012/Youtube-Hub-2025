@@ -45,7 +45,7 @@ export const BREAKOUT_WINDOW_DAYS = 14;
 export const mergeWatch = (prev: WatchedChannel | undefined, c: NicheChannel, now = Date.now()): WatchedChannel => {
     const today = dateKey(new Date(now));
     const history = [...(prev?.history || []).filter(h => h.date !== today), { date: today, subs: c.subs, views: c.totalViews, videos: c.videoCount }]
-        .sort((a, b) => a.date.localeCompare(b.date)).slice(-90);
+        .sort((a, b) => a.date.localeCompare(b.date)).slice(-30);   // YouTube policy: keep API data ≤ 30 days
 
     // Baseline = median of videos older than the breakout window (fallback: channel median)
     const older = c.recentVideos.filter(v => (now - new Date(v.publishedAt).getTime()) / DAY > BREAKOUT_WINDOW_DAYS).map(v => v.views).sort((a, b) => a - b);

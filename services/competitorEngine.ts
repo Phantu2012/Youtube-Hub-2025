@@ -160,19 +160,8 @@ export const scanCompetitor = async (channelId: string, ytKey: string, now = Dat
 
 /** Tries the server caption endpoint, then lets Gemini transcribe the speech from the public video URL. */
 export const fetchTranscript = async (v: CompetitorVideo, apiKeys: ApiKeys, lang = 'vi'): Promise<{ text: string; source: 'auto' | 'ai'; lang?: string }> => {
+    // Only official routes: Gemini reads the public YouTube video; otherwise the user pastes the transcript.
     const errors: string[] = [];
-    try {
-        const r = await fetch(`/api/transcript?v=${v.id}&lang=${lang}`);
-        const ct = r.headers.get('content-type') || '';
-        if (r.ok && ct.includes('json')) {
-            const j = await r.json();
-            if (j?.text && countWords(j.text) > 100) return { text: j.text, source: 'auto', lang: j.language };
-            errors.push('phụ đề quá ngắn');
-        } else {
-            errors.push(ct.includes('json') ? ((await r.json().catch(() => ({})))?.error || `HTTP ${r.status}`) : `HTTP ${r.status}`);
-        }
-    } catch (e: any) { errors.push(String(e?.message || e)); }
-
     if (apiKeys.gemini) {
         try {
             const text = await callAI('gemini', 'gemini-3.5-flash', apiKeys.gemini,

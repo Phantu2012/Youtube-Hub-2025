@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { FIRESTORE_RULES } from '../firestoreRules';
 import { User } from '../types';
 import { db, firebase } from '../firebase';
+import { backfillProfiles } from '../services/publicProfiles';
 import { useTranslation } from '../hooks/useTranslation';
 import { Loader, Save, Shield, AlertTriangle, ExternalLink, RotateCcw, Users, Edit3, Info, Database, CheckSquare } from 'lucide-react';
 import { CodeBlock } from './CodeBlock'; 
@@ -178,6 +179,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ showToast, user }) => {
             });
             
             setUsers(usersData);
+            backfillProfiles(usersData).catch(e => console.warn('profile backfill skipped', e));
             if (!usersData.some(u => u.isAdmin)) {
                 setIsFirstAdmin(true);
             }

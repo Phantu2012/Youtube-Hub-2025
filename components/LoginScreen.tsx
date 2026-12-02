@@ -138,6 +138,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginWithGoogle, onL
         <p className="text-xs text-gray-500 mt-8 max-w-sm mx-auto">
             {t('login.securityNote')}
         </p>
+        <p className="text-xs text-gray-500 mt-3">
+            Khi đăng nhập, bạn đồng ý với <a href="/terms.html" target="_blank" rel="noopener" className="underline">Điều khoản sử dụng</a> và <a href="/privacy.html" target="_blank" rel="noopener" className="underline">Chính sách quyền riêng tư</a>. Ứng dụng sử dụng YouTube API Services.
+        </p>
       </div>
     </div>
   );

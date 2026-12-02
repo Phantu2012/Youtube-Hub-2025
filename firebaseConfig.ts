@@ -10,3 +10,9 @@ export const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:1017358933371:web:7ea24fae4b72aab06771de",
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || "G-439MDT7ETH"
 };
+
+
+// Firebase App Check (reCAPTCHA v3 site key). Empty = App Check off.
+// After registering the web app in Firebase Console → App Check, put the site key here
+// (or in VITE_APPCHECK_SITE_KEY), deploy, watch the metrics, then press "Enforce".
+export const APP_CHECK_SITE_KEY: string = import.meta.env.VITE_APPCHECK_SITE_KEY || "";

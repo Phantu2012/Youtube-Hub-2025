@@ -16,12 +16,22 @@ export interface ProjectVoice {
 export const STORAGE_RULES = `rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // Giọng đọc: chủ kênh và thành viên của kênh được đọc / ghi
+    // Tài khoản đã duyệt và còn hạn (admin luôn được)
+    function isActive() {
+      let u = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      return request.auth != null && (u.get('isAdmin', false) == true ||
+        (u.get('status', '') == 'active' && (u.get('expiresAt', null) == null || u.expiresAt > request.time)));
+    }
+    // Giọng đọc: chủ kênh và thành viên của kênh được đọc / ghi; chỉ nhận âm thanh, phụ đề, JSON
     match /voices/{ownerId}/{channelId}/{rest=**} {
-      allow read, write: if request.auth != null && (
+      allow read: if isActive() && (
+        request.auth.uid == ownerId ||
+        request.auth.uid in firestore.get(/databases/(default)/documents/users/$(ownerId)/channels/$(channelId)).data.memberIds);
+      allow write: if isActive() && (
         request.auth.uid == ownerId ||
         request.auth.uid in firestore.get(/databases/(default)/documents/users/$(ownerId)/channels/$(channelId)).data.memberIds
-      ) && (request.resource == null || request.resource.size < 200 * 1024 * 1024);
+      ) && (request.resource == null || (request.resource.size < 200 * 1024 * 1024
+            && request.resource.contentType.matches('audio/.*|application/x-subrip|application/json')));
     }
   }
 }`;
