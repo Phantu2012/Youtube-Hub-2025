@@ -474,6 +474,34 @@ export const trimForHistory = (list: NicheChannel[]): NicheChannel[] => list.sli
     matchedVideoIds: c.matchedVideoIds.slice(0, 5),
 }));
 
+export interface ChannelAssessment { verdict: 'good' | 'ok' | 'hard'; headline: string; points: string[]; breakouts: NicheVideo[] }
+
+/** Plain-language read of one channel the user wants to follow (no AI, no quota). */
+export const assessChannel = (c: NicheChannel): ChannelAssessment => {
+    const vids = c.recentVideos.filter(v => Date.now() - new Date(v.publishedAt).getTime() > 7 * DAY);
+    const med = c.medianViews || 1;
+    const breakouts = vids.filter(v => v.views >= Math.max(3 * med, 10000)).sort((a, b) => b.views - a.views);
+    const n = (x: number) => x.toLocaleString('vi-VN');
+    const points: string[] = [];
+    let plus = 0, minus = 0;
+    const years = c.ageDays / 365;
+    if (c.ageDays <= 180) { points.push(`Kênh mới ${c.ageDays} ngày tuổi.`); plus++; }
+    else points.push(`Kênh ${years >= 1 ? `${years.toFixed(1)} năm` : `${Math.round(c.ageDays / 30)} tháng`} tuổi, ${n(c.videoCount)} video.`);
+    if (c.bestViews >= 100000 && c.ageDays <= 365) { points.push(`Kênh còn trẻ mà đã có video ${n(c.bestViews)} view: ngách đang có nhu cầu, kênh mới vẫn có cửa.`); plus += 2; }
+    if (breakouts.length) { points.push(`${breakouts.length}/${vids.length} video gần đây bùng nổ (≥ 3 lần mức thường), mạnh nhất ${n(breakouts[0].views)} view.`); plus++; }
+    else points.push('Gần đây chưa có video nào bùng nổ: lượt xem khá đều, khó tìm "công thức" nổi bật.');
+    if (c.viewsPerSub >= 1) { points.push(`View/sub ${c.viewsPerSub.toFixed(1)}: video được YouTube đề xuất rộng ra ngoài người đăng ký.`); plus++; }
+    else if (c.viewsPerSub < 0.1) { points.push(`View/sub chỉ ${c.viewsPerSub.toFixed(2)}: lượt xem đang phụ thuộc người đăng ký cũ.`); minus++; }
+    if (c.medianViews < 1000) { points.push(`View trung vị chỉ ${n(c.medianViews)}: nhu cầu ngách còn yếu.`); minus++; }
+    else points.push(`View trung vị ${n(c.medianViews)} mỗi video.`);
+    if (c.subs >= 1000000 && years >= 3) { points.push('Kênh lớn, lâu năm: nên học công thức và chọn góc kể riêng, đừng đối đầu trực diện cùng chủ đề.'); minus++; }
+    if (c.uploadsPerWeek) points.push(`Đăng khoảng ${c.uploadsPerWeek.toFixed(1)} video/tuần, trung bình ${Math.round(c.avgDurationSec / 60)} phút/video${c.shortsShare >= 0.5 ? ' (chủ yếu Shorts)' : ''}.`);
+    if (c.monetization === 'likely') points.push('Nhiều khả năng đã bật kiếm tiền.');
+    const verdict = plus - minus >= 2 || c.opportunityScore >= 65 ? 'good' : plus - minus <= -1 || c.opportunityScore < 35 ? 'hard' : 'ok';
+    const headline = verdict === 'good' ? 'Ngách đáng làm theo: kênh mới có cơ hội.' : verdict === 'ok' ? 'Làm theo được, nhưng cần góc kể và chất lượng nổi bật hơn.' : 'Khó vào: nhu cầu yếu hoặc đối thủ đã quá mạnh.';
+    return { verdict, headline, points, breakouts: breakouts.slice(0, 3) };
+};
+
 export const makeHistoryRecord = (q: NicheQuery, results: NicheChannel[], similarOf?: NicheChannel | null): NicheSearchRecord => ({
     id: `s-${Date.now()}`,
     at: new Date().toISOString(),

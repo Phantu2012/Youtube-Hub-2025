@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Radar, FlaskConical, Bell, X, ArrowLeft, Rocket, History, Trash2, FolderOpen, Cpu, Lightbulb, Bot } from 'lucide-react';
+import { Search, Loader, SlidersHorizontal, AlertTriangle, Settings, EyeOff, Radar, FlaskConical, Bell, X, ArrowLeft, Rocket, History, Trash2, FolderOpen, Cpu, Lightbulb, Bot, Link2, CheckCircle2 } from 'lucide-react';
 import { AIModel, AIProvider, ApiKeys, Channel, User } from '../../types';
 import {
     DEFAULT_FILTERS, NicheChannel, analyseChannels, NicheFilters, NicheQuery, applyFilters, estimateQuota, guessFaceless,
@@ -20,6 +20,8 @@ import { friendlyAIError } from '../../services/channelExpertReview';
 import { NicheData } from './useWatchlist';
 import { ChannelPicker, NicheChannelCard } from './NicheCards';
 import { WatchlistTab } from './WatchlistTab';
+import { resolveChannelInput } from '../../services/watchlistService';
+import { ChannelAssessment, assessChannel } from '../../services/nicheService';
 import { FormulaTab } from './FormulaTab';
 
 interface Props {
@@ -92,7 +94,13 @@ export const NicheHunter: React.FC<Props> = (props) => {
 
     const ownChannels = useMemo(() => channels, [channels]);
     const ownYtIds = useMemo(() => channels.map(c => c.ytProfile?.youtubeChannelId).filter(Boolean) as string[], [channels]);
-    const visible = useMemo(() => applyFilters(results, filters), [results, filters]);
+    const [linkInput, setLinkInput] = useState('');
+    const [linked, setLinked] = useState<NicheChannel | null>(null);
+    const [linkBusy, setLinkBusy] = useState(false);
+    const linkedShown = !!linked && results.some(r => r.id === linked.id);
+    const assessment: ChannelAssessment | null = useMemo(() => (linked ? assessChannel(linked) : null), [linked]);
+    // a pasted channel is always shown, whatever the filters say
+    const visible = useMemo(() => { const v = applyFilters(results, filters); return linked && results.some(r => r.id === linked.id) && !v.some(x => x.id === linked.id) ? [linked, ...v] : v; }, [results, filters, linked]);
     const watchedIds = useMemo(() => new Set(data.watchlist.map(w => w.id)), [data.watchlist]);
 
     const setQ = (patch: Partial<NicheQuery>) => setQuery(q => { const n = { ...q, ...patch }; localStorage.setItem(QUERY_KEY, JSON.stringify(n)); return n; });
@@ -137,6 +145,23 @@ export const NicheHunter: React.FC<Props> = (props) => {
         const r = await run(q, false, c);
         if (r) setResults(r.filter(x => x.id !== c.id));
         setBusy(b => { const n = { ...b }; delete n[c.id]; return n; });
+    };
+
+    /** Paste a channel (or one of its videos) → full analysis card + plain-language verdict (≈ 3–5 quota units). */
+    const analyseLink = async () => {
+        if (!linkInput.trim()) return;
+        if (!ytKey) { showToast('Cần YouTube API key.', 'error'); return; }
+        setLinkBusy(true); setError('');
+        try {
+            const id = await resolveChannelInput(linkInput, ytKey);
+            const [c] = await analyseChannels([id], ytKey);
+            if (!c) throw new Error('Không đọc được dữ liệu kênh này.');
+            setSimilarOf(null); setPrevResults(null);
+            setResults([c]); setLinked(c);
+            data.addHistory(makeHistoryRecord({ ...query, keywords: `Link: ${c.title}` }, [c])).catch(e => console.warn('history save failed', e));
+            showToast(`Đã phân tích kênh "${c.title}".`, 'success');
+        } catch (e: any) { setError(e?.message || String(e)); }
+        finally { setLinkBusy(false); }
     };
 
     const backFromSimilar = () => { if (prevResults) setResults(prevResults); setPrevResults(null); setSimilarOf(null); };
@@ -289,9 +314,9 @@ export const NicheHunter: React.FC<Props> = (props) => {
                     <div className="p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm space-y-3">
                         <div className="flex flex-col md:flex-row gap-2">
                             <KeywordInput value={query.keywords} disabled={loading} onChange={v => setQ({ keywords: v })}
-                                onSubmit={() => { if (!loading) { setSimilarOf(null); setPrevResults(null); run(query); } }} />
+                                onSubmit={() => { if (!loading) { setLinked(null); setSimilarOf(null); setPrevResults(null); run(query); } }} />
                             <button
-                                onClick={() => { setSimilarOf(null); setPrevResults(null); run(query); }}
+                                onClick={() => { setLinked(null); setSimilarOf(null); setPrevResults(null); run(query); }}
                                 disabled={loading || !ytKey}
                                 className="flex items-center justify-center gap-2 px-5 py-2 rounded-lg bg-primary text-white font-semibold hover:bg-primary-dark disabled:opacity-60"
                             >
@@ -303,6 +328,17 @@ export const NicheHunter: React.FC<Props> = (props) => {
                             {results.length > 0 && !loading && (
                                 <button onClick={() => run(similarOf ? similarQueryFor(similarOf, query) : query, true, similarOf)} className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 text-sm">Tìm lại (bỏ cache)</button>
                             )}
+                        </div>
+                        <div className="flex flex-col md:flex-row gap-2 items-stretch">
+                            <div className="relative flex-1">
+                                <Link2 size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                                <input value={linkInput} onChange={e => setLinkInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !linkBusy) analyseLink(); }} disabled={linkBusy}
+                                    placeholder="Hoặc dán link kênh muốn làm theo: youtube.com/@ten-kenh, /channel/UC… hoặc link một video của kênh"
+                                    className="w-full pl-9 pr-3 py-2 rounded-lg bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 text-sm" />
+                            </div>
+                            <button onClick={analyseLink} disabled={linkBusy || !ytKey || !linkInput.trim()} className="flex items-center justify-center gap-2 px-5 py-2 rounded-lg border border-primary text-primary font-semibold hover:bg-primary/10 disabled:opacity-60">
+                                {linkBusy ? <Loader size={18} className="animate-spin" /> : <Search size={18} />} Phân tích kênh
+                            </button>
                         </div>
 
                         <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-sm">
@@ -407,6 +443,34 @@ export const NicheHunter: React.FC<Props> = (props) => {
 
                     {(loading || faceBusy) && progress && <div className="flex items-center gap-2 text-sm text-gray-500"><Loader size={16} className="animate-spin" /> {progress}</div>}
                     {error && <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-sm text-red-700 dark:text-red-300">{error}</div>}
+
+                    {linkedShown && assessment && linked && (
+                        <div className={`p-4 rounded-xl border space-y-3 ${assessment.verdict === 'good' ? 'bg-green-500/10 border-green-500/30' : assessment.verdict === 'ok' ? 'bg-yellow-500/10 border-yellow-500/30' : 'bg-red-500/10 border-red-500/30'}`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 font-semibold">
+                                    {assessment.verdict === 'good' ? <CheckCircle2 size={18} className="text-green-600" /> : <AlertTriangle size={18} className={assessment.verdict === 'ok' ? 'text-yellow-600' : 'text-red-600'} />}
+                                    "{linked.title}": {assessment.headline} <span className="text-xs font-normal text-gray-500">Điểm ngách {Math.round(linked.opportunityScore)}/100</span>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    <button onClick={() => toggleCompetitor(linked)} className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${isCompetitor(linked.id) ? 'bg-green-600 text-white' : 'bg-primary text-white'}`}>{isCompetitor(linked.id) ? '✓ Đã là đối thủ' : '+ Chọn làm đối thủ'}</button>
+                                    <button onClick={() => toggleWatch(linked)} className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-sm">{watchedIds.has(linked.id) ? 'Bỏ theo dõi' : 'Theo dõi'}</button>
+                                    <button onClick={() => findSimilar(linked)} disabled={!!busy[linked.id]} className="px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60">{busy[linked.id] === 'similar' ? 'Đang tìm…' : 'Tìm kênh tương tự'}</button>
+                                </div>
+                            </div>
+                            <ul className="text-sm space-y-1 list-disc pl-5">{assessment.points.map((p, i) => <li key={i}>{p}</li>)}</ul>
+                            {assessment.breakouts.length > 0 && (
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                    {assessment.breakouts.map(v => (
+                                        <a key={v.id} href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer" className="flex gap-2 text-xs hover:underline">
+                                            <img src={v.thumbnailUrl || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`} alt="" className="w-24 aspect-video object-cover rounded" />
+                                            <span className="line-clamp-3">{v.title}<span className="block text-gray-500">{v.views.toLocaleString('vi-VN')} view</span></span>
+                                        </a>
+                                    ))}
+                                </div>
+                            )}
+                            <p className="text-xs text-gray-500">"Tìm kênh tương tự" tự rút từ khóa từ tiêu đề video của kênh này để tìm thêm đối thủ cùng ngách (tốn quota như một lần tìm ngách).</p>
+                        </div>
+                    )}
 
                     {results.length > 0 && (
                         <div className="flex flex-wrap items-center justify-between gap-2">

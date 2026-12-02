@@ -102,7 +102,25 @@ export const resolveChannelInput = async (input: string, apiKey: string): Promis
         const r = await apiGet('channels', { part: 'id', forHandle: `@${decodeURIComponent(hm[1])}` }, apiKey);
         if (r.items?.[0]?.id) return r.items[0].id;
     }
-    throw new Error('Không tìm thấy kênh. Dán link dạng youtube.com/@ten-kenh hoặc /channel/UC…');
+    // link of a video (watch?v=, youtu.be/, shorts/, live/) → its channel (1 unit)
+    const vm = s.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/live\/|\/embed\/)([a-zA-Z0-9_-]{11})/);
+    if (vm) {
+        const r = await apiGet('videos', { part: 'snippet', id: vm[1] }, apiKey);
+        if (r.items?.[0]?.snippet?.channelId) return r.items[0].snippet.channelId;
+    }
+    // legacy /user/name links (1 unit)
+    const um = s.match(/\/user\/([^/?#\s]+)/);
+    if (um) {
+        const r = await apiGet('channels', { part: 'id', forUsername: decodeURIComponent(um[1]) }, apiKey);
+        if (r.items?.[0]?.id) return r.items[0].id;
+    }
+    // legacy /c/custom-name links: no direct lookup, search by that name (100 units)
+    const cm = s.match(/\/c\/([^/?#\s]+)/);
+    if (cm) {
+        const r = await apiGet('search', { part: 'snippet', type: 'channel', q: decodeURIComponent(cm[1]), maxResults: '1' }, apiKey);
+        if (r.items?.[0]?.snippet?.channelId) return r.items[0].snippet.channelId;
+    }
+    throw new Error('Không tìm thấy kênh. Dán link dạng youtube.com/@ten-kenh, /channel/UC… hoặc link một video của kênh.');
 };
 
 export const unseenAlertCount = (items: WatchedChannel[]) => items.reduce((n, i) => n + (i.alerts || []).filter(a => !a.seen).length, 0);
