@@ -3,7 +3,7 @@ import { Project, Channel, User, ProjectStatus, Permission } from '../types';
 import { canCreateProject } from '../utils/permissions';
 import { ProjectCard } from './ProjectCard';
 import { DashboardSummary } from './DashboardSummary';
-import { Loader, PlusCircle, Video, BookOpen, Users, Eye, Share2, AlertTriangle, ExternalLink, HelpCircle, CheckSquare, Trash2, X, Archive, IdCard, ClipboardList } from 'lucide-react';
+import { Loader, PlusCircle, Video, BookOpen, Users, Eye, Share2, AlertTriangle, ExternalLink, HelpCircle, CheckSquare, Trash2, X, Archive, IdCard, ClipboardList, ChevronDown, ChevronRight, FileText, Lightbulb } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 import { getStatusOptions } from '../constants';
 
@@ -28,6 +28,13 @@ interface ProjectListProps {
 }
 
 export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions, onOpenArchive, onOpenChannelHub }) => {
+    // Collapsed channels (only the name and counts show). Remembered on this browser; channels start collapsed.
+    const COLLAPSE_KEY = 'ytbhub-collapsed-channels';
+    const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '{}'); } catch { return {}; } });
+    useEffect(() => { try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed)); } catch { /* ignore */ } }, [collapsed]);
+    const toggleCollapsed = (id: string) => setCollapsed(c => ({ ...c, [id]: !(c[id] ?? true) }));
+    const setAllCollapsed = (v: boolean) => setCollapsed(Object.fromEntries(channels.map(c => [c.id, v])));
+
     const { t, language } = useTranslation();
     const statusOptions = getStatusOptions(t);
     
@@ -331,7 +338,11 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                 </div>
             </div>
 
-            <div className="space-y-12">
+            <div className="flex justify-end gap-3 -mb-6 text-sm">
+                <button onClick={() => setAllCollapsed(true)} className="text-gray-500 hover:text-primary">Thu gọn tất cả</button>
+                <button onClick={() => setAllCollapsed(false)} className="text-gray-500 hover:text-primary">Mở rộng tất cả</button>
+            </div>
+            <div className="space-y-8">
                 {allChannelsToRender.map(channel => {
                     const channelProjects = displayedProjectsByChannel[channel.id] || [];
                     const isOwner = channel.ownerId === user.uid;
@@ -339,16 +350,28 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                     const canAddVideo = canCreateProject(channelPerms);
                     const canManageDream100 = channelPerms.includes('manage_channel_settings');
                     const isGhost = channel.name.includes(t('projects.unknownChannel', { id: '' }).split(' ')[0]); // Check if it's a ghost channel
+                    const allInChannel = projectsByChannel[channel.id] || [];
+                    const ideaCount = allInChannel.filter(p => p.status === ProjectStatus.Idea).length;
+                    const isCollapsed = collapsed[channel.id] ?? true;
                     const owner = channelMembers[channel.ownerId];
                     const ownerName = owner ? owner.name : t('projects.owner');
 
                     return (
                         <div key={channel.id}>
-                            <div className="flex flex-wrap justify-between items-center gap-y-2 mb-4 border-b-2 border-primary/30 pb-2">
-                                <div className="flex items-center gap-4">
-                                    <h2 className={`text-2xl font-semibold ${isGhost ? 'text-orange-500 italic' : 'text-gray-800 dark:text-white'}`}>
-                                        {channel.name} {isGhost && <span className="text-xs not-italic bg-orange-100 text-orange-800 px-2 py-1 rounded ml-2">Recovered</span>}
-                                    </h2>
+                            <div className={`flex flex-wrap justify-between items-center gap-y-2 border-b-2 border-primary/30 pb-2 ${isCollapsed ? '' : 'mb-4'}`}>
+                                <div className="flex flex-wrap items-center gap-4">
+                                    <button onClick={() => toggleCollapsed(channel.id)} className="flex items-center gap-2 text-left" title={isCollapsed ? 'Mở rộng để xem kịch bản' : 'Thu gọn'}>
+                                        {isCollapsed ? <ChevronRight size={24} className="text-primary shrink-0" /> : <ChevronDown size={24} className="text-primary shrink-0" />}
+                                        <h2 className={`text-2xl font-semibold ${isGhost ? 'text-orange-500 italic' : 'text-gray-800 dark:text-white'}`}>
+                                            {channel.name} {isGhost && <span className="text-xs not-italic bg-orange-100 text-orange-800 px-2 py-1 rounded ml-2">Recovered</span>}
+                                        </h2>
+                                    </button>
+                                    <span className="flex items-center gap-1.5 text-sm font-semibold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 px-3 py-1 rounded-full" title="Tổng số kịch bản trong kênh">
+                                        <FileText size={14} /> {allInChannel.length} kịch bản
+                                    </span>
+                                    <span className="flex items-center gap-1.5 text-sm font-semibold bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-200 px-3 py-1 rounded-full" title="Số kịch bản đang ở trạng thái Ý tưởng">
+                                        <Lightbulb size={14} /> {ideaCount} ý tưởng
+                                    </span>
                                     {!isOwner && !isGhost && (
                                         <span className="text-xs font-medium bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-2 py-1 rounded-full flex items-center gap-1.5">
                                             <Share2 size={12}/>
@@ -410,7 +433,7 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                                     )}
                                 </div>
                             </div>
-                            {channelProjects.length > 0 ? (
+                            {isCollapsed ? null : channelProjects.length > 0 ? (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
                                     {channelProjects.map(project => (
                                         <ProjectCard key={project.id} project={project} onSelect={() => onSelectProject(project)} channelMembers={channelMembers} selectable={selectionMode} selected={selectedProjectIds.includes(project.id)} onToggleSelect={() => toggleProjectSelection(project.id)} />
