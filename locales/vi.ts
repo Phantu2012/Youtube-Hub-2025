@@ -18,7 +18,6 @@ const viData = {
     "toggleTheme": "Chuyển đổi giao diện",
     "logout": "Đăng xuất"
   },
-
   "login": {
     "titleLine1": "Trung tâm Video",
     "titleLine2": "YouTube",
@@ -553,7 +552,9 @@ const viData = {
       "useAsMain": "Dùng làm Chủ đề chính",
       "useAsNext": "Dùng làm Chủ đề tiếp theo",
       "delete": "Xóa",
-      "editContent": "Sửa Nội dung"
+      "editContent": "Sửa Nội dung",
+      "selectMain": "Dùng làm Chủ đề chính",
+      "selectNext": "Dùng làm Chủ đề tiếp theo"
     },
     "contentPlaceholder": "Nhập nội dung chính hoặc ghi chú cho ý tưởng này...",
     "noIdeas": "Chưa có ý tưởng nào. Hãy thêm một ý tưởng ở trên để bắt đầu!",
@@ -565,6 +566,7 @@ const viData = {
     "loginRequiredToSave": "Bạn phải đăng nhập để lưu dự án.",
     "loginRequiredToDelete": "Bạn phải đăng nhập để xóa dự án.",
     "projectUpdated": "Đã cập nhật dự án thành công!",
+    "projectSaved": "Đã lưu dự án.",
     "projectCreated": "Đã tạo dự án thành công!",
     "projectSaveFailed": "Không thể lưu dự án.",
     "projectDeleted": "Đã xóa dự án.",
@@ -637,7 +639,9 @@ const viData = {
       "thumbnailPrompt": "Đã tạo prompt hình thu nhỏ!"
     },
     "deleteConfirm": "Xác nhận Xóa",
-    "clearConfirm": "Xác nhận Xóa Form"
+    "clearConfirm": "Xác nhận Xóa Form",
+    "membersUpdated": "Đã cập nhật thành viên kênh.",
+    "stoppingAutomation": "Đang dừng tự động hóa…"
   },
   "adminPanel": {
     "title": "Bảng Quản trị",
@@ -793,6 +797,35 @@ const viData = {
     "q9_question": "Cơ sở Khoa học hoặc Thẩm quyền là gì?",
     "q9_description": "Bạn có trích dẫn các bài báo, sách hoặc chuyên gia cụ thể không? Hay là kinh nghiệm cá nhân?",
     "q9_placeholder": "VD: Dựa trên các công trình của Tiến sĩ Andrew Huberman..."
+  },
+  "dream100": {
+    "title": "Dream 100 — video mẫu",
+    "youtubeUrlPlaceholder": "Dán link video YouTube…",
+    "addingVideo": "Đang thêm…",
+    "addVideo": "Thêm video",
+    "filterByChannel": "Lọc theo kênh",
+    "allChannels": "Tất cả kênh",
+    "noVideos": "Chưa có video nào.",
+    "getStarted": "Dán link video YouTube để bắt đầu.",
+    "deleteConfirmation": "Xoá video này khỏi danh sách?",
+    "table": {
+      "video": "Video",
+      "stats": "Thống kê",
+      "published": "Ngày đăng",
+      "status": "Trạng thái",
+      "actions": "Hành động"
+    },
+    "details": {
+      "description": "Mô tả",
+      "tags": "Thẻ",
+      "noTags": "Không có thẻ"
+    },
+    "toasts": {
+      "videoExists": "Video này đã có trong danh sách.",
+      "videoAdded": "Đã thêm video.",
+      "fetchError": "Không lấy được thông tin video.",
+      "videoRemoved": "Đã xoá video."
+    }
   }
 };
 

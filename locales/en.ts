@@ -549,7 +549,9 @@ const enData = {
       "useAsMain": "Use as Main Topic",
       "useAsNext": "Use as Next Topic",
       "delete": "Delete",
-      "editContent": "Edit Content"
+      "editContent": "Edit Content",
+      "selectMain": "Use as main topic",
+      "selectNext": "Use as next topic"
     },
     "contentPlaceholder": "Enter main content or notes for this idea...",
     "noIdeas": "No ideas yet. Add one above to get started!",
@@ -561,6 +563,7 @@ const enData = {
     "loginRequiredToSave": "You must be logged in to save projects.",
     "loginRequiredToDelete": "You must be logged in to delete projects.",
     "projectUpdated": "Project updated successfully!",
+    "projectSaved": "Project saved.",
     "projectCreated": "Project created successfully!",
     "projectSaveFailed": "Failed to save project.",
     "projectDeleted": "Project deleted.",
@@ -609,7 +612,9 @@ const enData = {
       "description": "Description generated!",
       "tags": "Tags generated!",
       "thumbnailPrompt": "Thumbnail prompt generated!"
-    }
+    },
+    "membersUpdated": "Channel members updated.",
+    "stoppingAutomation": "Stopping automation…"
   },
   "adminPanel": {
     "title": "Admin Panel",
@@ -765,6 +770,35 @@ const enData = {
     "q9_question": "What is the Scientific Basis or Authority?",
     "q9_description": "Do you cite specific papers, books, or experts? Or is it personal experience?",
     "q9_placeholder": "e.g., Based on the works of Dr. Andrew Huberman..."
+  },
+  "dream100": {
+    "title": "Dream 100 — reference videos",
+    "youtubeUrlPlaceholder": "Paste a YouTube video link…",
+    "addingVideo": "Adding…",
+    "addVideo": "Add video",
+    "filterByChannel": "Filter by channel",
+    "allChannels": "All channels",
+    "noVideos": "No videos yet.",
+    "getStarted": "Paste a YouTube video link to get started.",
+    "deleteConfirmation": "Remove this video from the list?",
+    "table": {
+      "video": "Video",
+      "stats": "Stats",
+      "published": "Published",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "details": {
+      "description": "Description",
+      "tags": "Tags",
+      "noTags": "No tags"
+    },
+    "toasts": {
+      "videoExists": "This video is already in the list.",
+      "videoAdded": "Video added.",
+      "fetchError": "Could not fetch video details.",
+      "videoRemoved": "Video removed."
+    }
   }
 };
 
