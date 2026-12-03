@@ -159,6 +159,13 @@ service cloud.firestore {
       allow update: if isActive() && (request.auth.uid == ownerId
         || (hasPerm(resource.data, 'manage_channel_settings')
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(memberEditableChannelFields()))
+        // Members allowed to manage members may share the channel (never handing out the owner role)
+        || (hasPerm(resource.data, 'manage_channel_members')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberIds'])
+            && request.resource.data.members is map
+            && !request.resource.data.members.values().hasAny(['owner'])
+            && request.resource.data.memberIds is list
+            && request.resource.data.memberIds.size() <= 50)
         // Admin may save the latest AI expert review on channels shared with them
         || (isAdmin() && isMemberOf(resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expertReview'])));
@@ -170,6 +177,24 @@ service cloud.firestore {
         allow read: if isActive() && (request.auth.uid == ownerId || isAdmin() || isMemberOf(channelData()));
         allow create: if isActive() && (request.auth.uid == ownerId || (isAdmin() && isMemberOf(channelData())));
         allow update, delete: if isActive() && request.auth.uid == ownerId;
+      }
+
+      // Copies of the owner's script engines for members with "use_script_engine" (written by the owner's app)
+      match /shared_engines/{engineId} {
+        function chData() { return get(/databases/$(database)/documents/users/$(ownerId)/channels/$(channelId)).data; }
+        allow read: if isActive() && (request.auth.uid == ownerId || hasPerm(chData(), 'use_script_engine'));
+        allow write: if isActive() && request.auth.uid == ownerId;
+      }
+
+      // Prompt changes proposed by members; only the owner approves or rejects them
+      match /engine_requests/{requestId} {
+        function chData() { return get(/databases/$(database)/documents/users/$(ownerId)/channels/$(channelId)).data; }
+        allow create: if isActive() && hasPerm(chData(), 'use_script_engine')
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.status == 'pending';
+        allow read: if isActive() && (request.auth.uid == ownerId || resource.data.by == request.auth.uid);
+        allow update: if isActive() && request.auth.uid == ownerId;
+        allow delete: if isActive() && (request.auth.uid == ownerId || resource.data.by == request.auth.uid);
       }
     }
 

@@ -376,5 +376,11 @@
       "fetchError": "Không lấy được thông tin video.",
       "videoRemoved": "Đã xoá video."
     }
+  },
+  "roles": {
+    "full": "Toàn quyền (như chủ kênh)"
+  },
+  "permissions": {
+    "use_script_engine": "Dùng Bộ máy kịch bản của chủ kênh (sửa câu lệnh cần chủ kênh duyệt)"
   }
 }

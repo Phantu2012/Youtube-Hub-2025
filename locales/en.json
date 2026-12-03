@@ -374,5 +374,11 @@
       "fetchError": "Could not fetch video details.",
       "videoRemoved": "Video removed."
     }
+  },
+  "roles": {
+    "full": "Full access (like owner)"
+  },
+  "permissions": {
+    "use_script_engine": "Use the owner's script engines (prompt edits need owner approval)"
   }
 }

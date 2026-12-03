@@ -401,12 +401,14 @@ const enData = {
     "manage_channel_settings": "Manage Channel Settings",
     "manage_channel_members": "Manage Members",
     "manage_channel_roles": "Manage Roles",
-    "delete_channel": "Delete Channel"
+    "delete_channel": "Delete Channel",
+    "use_script_engine": "Use the owner's script engines (prompt edits need owner approval)"
   },
   "roles": {
     "owner": "Owner",
     "editor": "Editor",
-    "viewer": "Viewer"
+    "viewer": "Viewer",
+    "full": "Full access (like owner)"
   },
   "shareModal": {
     "title": "Share \"{{channelName}}\"",

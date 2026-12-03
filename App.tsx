@@ -33,13 +33,15 @@ import { Dream100Modal } from './components/Dream100Modal';
 import { ChannelDashboard } from './components/ChannelDashboard';
 import { GuidesView } from './components/guides/GuidesView';
 import { TasksView } from './components/tasks/TasksView';
+import { EngineRequestsModal } from './components/EngineRequestsModal';
+import { useEngineMirror, useEngineRequests, markRequest, EngineRequest } from './services/engineSharing';
 import { useTasks } from './services/tasksService';
 import { useGuides } from './services/guidesService';
 import { ForceDeleteChannelModal } from './components/ForceDeleteChannelModal';
 import { ArchiveModal } from './components/ArchiveModal';
 import { Toast } from './components/Toast';
 import { useTranslation } from './hooks/useTranslation';
-import { DEFAULT_AUTOMATION_STEPS, getDefaultRoles } from './constants';
+import { DEFAULT_AUTOMATION_STEPS, getDefaultRoles, ALL_PERMISSION_IDS } from './constants';
 import { buildRolePermissions, getChannelRoles, getUserChannelPermissions, getUserProjectPermissions, rolePermissionsInSync, canCreateProject } from './utils/permissions';
 import { Loader } from 'lucide-react';
 
@@ -261,11 +263,21 @@ const App: React.FC = () => {
         if (!user || user.status !== 'active') return;
         myChannels.forEach(channel => {
             if (channel.ownerId !== user.uid) return;
-            const needsRoles = !channel.roles || channel.roles.length === 0;
-            const roles = getChannelRoles(channel, t);
-            if (!needsRoles && rolePermissionsInSync(channel, roles)) return;
+            let roles = getChannelRoles(channel, t);
+            let changed = !channel.roles || channel.roles.length === 0;
+            if (!roles.some(r => r.id === 'full')) {        // new "full access" role for channels created before it existed
+                const full = getDefaultRoles(t).find(r => r.id === 'full')!;
+                const at = roles.findIndex(r => r.id === 'viewer');
+                roles = at >= 0 ? [...roles.slice(0, at), full, ...roles.slice(at)] : [...roles, full];
+                changed = true;
+            }
+            if (roles.some(r => r.id === 'owner' && r.permissions.length !== ALL_PERMISSION_IDS.length)) {   // owner always has every permission
+                roles = roles.map(r => r.id === 'owner' ? { ...r, permissions: [...ALL_PERMISSION_IDS] } : r);
+                changed = true;
+            }
+            if (!changed && rolePermissionsInSync(channel, roles)) return;
             const update: Record<string, any> = { rolePermissions: buildRolePermissions(roles) };
-            if (needsRoles) update.roles = roles;
+            if (changed) update.roles = roles;
             db.collection('users').doc(user.uid).collection('channels').doc(channel.id).update(update)
                 .catch(err => console.error('Backfill roles failed', channel.id, err));
         });
@@ -747,7 +759,22 @@ const App: React.FC = () => {
         [channels, user, ownProjectIds, t],
     );
 
-    const nicheData = useNicheData(user?.uid, apiKeys.youtube || '');
+    // Channels shared with me where my role may use the owner's script engines
+    const sharedEngineSources = useMemo(() => !user ? [] : sharedChannels
+        .filter(c => c.ownerId !== user.uid && getUserChannelPermissions(c, user.uid, t).includes('use_script_engine'))
+        .map(c => ({ ownerId: c.ownerId, ownerName: channelMembers[c.ownerId]?.name || '', channelId: c.id })), [sharedChannels, user, t, channelMembers]);
+    const nicheData = useNicheData(user?.uid, apiKeys.youtube || '', sharedEngineSources, user?.name || user?.email || '');
+    useEngineMirror(user?.uid, myChannels, nicheData.ownEngines);
+    const engineRequests = useEngineRequests(user?.uid, myChannels);
+    const [engineReqChannel, setEngineReqChannel] = useState<string | null>(null);
+    const approveEngineRequest = async (r: EngineRequest) => {
+        if (!user) return;
+        const cur = nicheData.ownEngines.find(e => e.id === r.engineId);
+        if (!cur) throw new Error('Không tìm thấy bộ máy.');
+        await nicheData.saveEngine({ ...cur, targetMinutes: r.proposed.targetMinutes || cur.targetMinutes, prompts: r.proposed.prompts || cur.prompts,
+            thumbStyle: r.proposed.thumbStyle ?? cur.thumbStyle, updatedAt: new Date().toISOString() });
+        await markRequest(user.uid, r, 'approved');
+    };
     const [scriptRequest, setScriptRequest] = useState<ScriptRequest | null>(null);
     const [automationChannel, setAutomationChannel] = useState<string | null>(null);
     const [channelHub, setChannelHub] = useState<{ channelId: string; tab: 'profile' | 'log' } | null>(null);
@@ -940,6 +967,8 @@ const App: React.FC = () => {
                             onOpenArchive={(ids) => setArchiveState({ open: true, ids })}
                             onOpenChannelHub={(channelId, tab) => setChannelHub({ channelId, tab })}
                             onShareChannel={(c) => setShareChannel(c)}
+                            engineRequestCounts={Object.fromEntries(Object.entries(engineRequests).map(([k, v]) => [k, v.length]))}
+                            onOpenEngineRequests={(id) => setEngineReqChannel(id)}
                             onAddVideo={(channelId) => {
                                 if (!canCreateProject(getPermissionsForChannel(channelId))) {
                                     showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
@@ -1073,6 +1102,12 @@ const App: React.FC = () => {
                         onOpenNiche={() => { setChannelHub(null); setActiveView('niche'); }} showToast={showToast} />
                 );
             })()}
+            {engineReqChannel && user && (
+                <EngineRequestsModal channelName={channels.find(c => c.id === engineReqChannel)?.name || ''}
+                    requests={engineRequests[engineReqChannel] || []} engines={nicheData.ownEngines}
+                    onApprove={approveEngineRequest} onReject={(r, reason) => markRequest(user.uid, r, 'rejected', reason)}
+                    onClose={() => setEngineReqChannel(null)} showToast={showToast} />
+            )}
             {isSettingsOpen && <SettingsModal
                 isOpen={isSettingsOpen}
                 onClose={() => setIsSettingsOpen(false)}

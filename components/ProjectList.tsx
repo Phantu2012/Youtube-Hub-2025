@@ -26,9 +26,11 @@ interface ProjectListProps {
     onOpenArchive: (projectIds: string[] | null) => void;
     onOpenChannelHub?: (channelId: string, tab: 'profile' | 'log') => void;
     onShareChannel?: (channel: Channel) => void;
+    engineRequestCounts?: Record<string, number>;
+    onOpenEngineRequests?: (channelId: string) => void;
 }
 
-export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions, onOpenArchive, onOpenChannelHub, onShareChannel }) => {
+export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions, onOpenArchive, onOpenChannelHub, onShareChannel, engineRequestCounts, onOpenEngineRequests }) => {
     // Collapsed channels (only the name and counts show). Remembered on this browser; channels start collapsed.
     const COLLAPSE_KEY = 'ytbhub-collapsed-channels';
     const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '{}'); } catch { return {}; } });
@@ -396,6 +398,12 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                                 <div className="flex items-center gap-2">
                                     {!isGhost && (
                                         <>
+                                            {isOwner && onOpenEngineRequests && (engineRequestCounts?.[channel.id] || 0) > 0 && <button
+                                                onClick={() => onOpenEngineRequests(channel.id)}
+                                                className="flex items-center gap-2 text-sm bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-3 rounded-lg animate-pulse"
+                                            >
+                                                <AlertTriangle size={16} /> {engineRequestCounts![channel.id]} đề xuất sửa bộ máy
+                                            </button>}
                                             {onShareChannel && (isOwner || channelPerms.includes('manage_channel_members')) && <button
                                                 onClick={() => onShareChannel(channel)}
                                                 title="Chia sẻ kênh cho nhân sự"

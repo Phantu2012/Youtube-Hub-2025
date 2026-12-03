@@ -85,6 +85,8 @@ export interface ScriptEngine {
     provider?: string;
     model?: string;
     thumbStyle?: ThumbStyle;     // learned by looking at the competitor's breakout thumbnails
+    sharedOwnerId?: string;      // set only in memory on engines shared by a channel owner (never saved)
+    sharedOwnerName?: string;
 }
 
 type AI = { apiKeys: ApiKeys; provider: AIProvider; model: string };

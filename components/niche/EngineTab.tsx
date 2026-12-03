@@ -43,6 +43,10 @@ interface Props {
 
 const inputCls = 'w-full p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm';
 const card = 'p-4 rounded-xl bg-light-card dark:bg-dark-card shadow-sm';
+/** Edits to an engine shared by the channel owner are sent for approval instead of being saved. */
+const savedToastFor = (showToast: (m: string, t: 'success' | 'error' | 'info') => void) => (r: 'saved' | 'requested', msg: string) =>
+    r === 'requested' ? showToast('Đây là bộ máy của chủ kênh: thay đổi đã được gửi, chủ kênh duyệt xong mới áp dụng.', 'info') : showToast(msg, 'success');
+
 const DRAFT_KEY = 'ytbhub-script-draft';
 
 /** Keeps the thumbnail small enough for one Firestore project document (≈450 KB). */
@@ -294,16 +298,16 @@ export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showT
     const dirty = master !== engine.prompts.masterPrompt || titleP !== engine.prompts.titlePrompt || thumbP !== engine.prompts.thumbnailPrompt || packP !== engine.prompts.packagePrompt || minutes !== engine.targetMinutes;
     const d = engine.decode;
     const save = async () => {
-        await data.saveEngine({ ...engine, targetMinutes: minutes, prompts: { ...engine.prompts, masterPrompt: master, titlePrompt: titleP, thumbnailPrompt: thumbP, packagePrompt: packP }, updatedAt: new Date().toISOString() });
-        showToast('Đã lưu bộ câu lệnh của kênh.', 'success');
+        const r = await data.saveEngine({ ...engine, targetMinutes: minutes, prompts: { ...engine.prompts, masterPrompt: master, titlePrompt: titleP, thumbnailPrompt: thumbP, packagePrompt: packP }, updatedAt: new Date().toISOString() });
+        savedToastFor(showToast)(r, 'Đã lưu bộ câu lệnh của kênh.');
     };
     const promptsWrongLang = wrongLanguage(`${engine.prompts.masterPrompt} ${engine.prompts.titlePrompt}`, engine.language);
     const relang = async () => {
         setUpgrading(true);
         try {
             const pr = await buildEnginePrompts(engine.decode, { name: engine.myChannelName, dna }, { targetMinutes: minutes, language: engine.language }, ai);
-            await data.saveEngine({ ...engine, prompts: pr, updatedAt: new Date().toISOString() });
-            showToast(`Đã viết lại bộ câu lệnh bằng ${langLabel(engine.language)}.`, 'success');
+            const r = await data.saveEngine({ ...engine, prompts: pr, updatedAt: new Date().toISOString() });
+            savedToastFor(showToast)(r, `Đã viết lại bộ câu lệnh bằng ${langLabel(engine.language)}.`);
         } catch (e: any) { showToast(friendlyAIError(ai.provider, ai.model, e), 'error'); }
         finally { setUpgrading(false); }
     };
@@ -316,6 +320,11 @@ export const EngineView: React.FC<{ engine: ScriptEngine; data: NicheData; showT
 
     return (
         <div className="space-y-4">
+            {engine.sharedOwnerId && (
+                <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/40 text-sm text-amber-900 dark:text-amber-200">
+                    Đây là Bộ máy kịch bản của chủ kênh{engine.sharedOwnerName ? ` (${engine.sharedOwnerName})` : ''}. Bạn dùng được để viết và chạy tự động; mọi thay đổi câu lệnh sẽ được gửi cho chủ kênh duyệt rồi mới áp dụng.
+                </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h3 className="text-lg font-bold">Bộ máy: "{engine.myChannelName}" ← học từ "{engine.competitorTitle}"</h3>
@@ -414,15 +423,15 @@ const ThumbStyleView: React.FC<{ engine: ScriptEngine; data: NicheData; showToas
                 try { const sc = await scanCompetitor(engine.competitorChannelId, ai.apiKeys.youtube); cands = sc.candidates; } catch { /* use stored videos */ }
             }
             const st = await analyseThumbStyle(engine.competitorTitle, pickThumbSources(pool, cands), engine.language, ai);
-            await data.saveEngine({ ...engine, thumbStyle: st, updatedAt: new Date().toISOString() });
-            showToast(`Đã học phong cách từ ${st.sources.length} thumbnail bùng nổ.`, 'success');
+            const r = await data.saveEngine({ ...engine, thumbStyle: st, updatedAt: new Date().toISOString() });
+            savedToastFor(showToast)(r, `Đã học phong cách từ ${st.sources.length} thumbnail bùng nổ.`);
         } catch (e: any) { showToast(friendlyAIError(ai.provider, ai.model, e), 'error'); }
         finally { setBusy(false); }
     };
     const saveTpl = async () => {
         if (!t) return;
-        await data.saveEngine({ ...engine, thumbStyle: { ...t, promptTemplate: tpl }, updatedAt: new Date().toISOString() });
-        showToast('Đã lưu mẫu prompt thumbnail.', 'success');
+        const r = await data.saveEngine({ ...engine, thumbStyle: { ...t, promptTemplate: tpl }, updatedAt: new Date().toISOString() });
+        savedToastFor(showToast)(r, 'Đã lưu mẫu prompt thumbnail.');
     };
     const learnBtn = (
         <button onClick={learn} disabled={busy} className="flex items-center gap-1 px-3 py-2 rounded-lg bg-primary text-white text-sm font-semibold disabled:opacity-50">
@@ -673,7 +682,8 @@ export const EngineTab: React.FC<Props> = (props) => {
                             <div className="font-semibold text-sm truncate flex items-center gap-1"><Cpu size={14} /> {e.myChannelName}</div>
                             <div className="text-xs text-gray-500 truncate">học từ "{e.competitorTitle}" · {e.targetMinutes} phút</div>
                         </button>
-                        <button onClick={() => { if (window.confirm('Xóa bộ máy này?')) data.removeEngine(e.id); }} className="p-2 text-red-500 opacity-60 hover:opacity-100"><Trash2 size={14} /></button>
+                        {e.sharedOwnerId ? <span className="p-2 text-[10px] text-gray-500" title={`Bộ máy của chủ kênh${e.sharedOwnerName ? ` ${e.sharedOwnerName}` : ''}`}>chủ kênh</span>
+                            : <button onClick={() => { if (window.confirm('Xóa bộ máy này?')) data.removeEngine(e.id); }} className="p-2 text-red-500 opacity-60 hover:opacity-100"><Trash2 size={14} /></button>}
                     </div>
                 ))}
             </div>

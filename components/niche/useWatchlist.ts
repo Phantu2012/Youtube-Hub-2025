@@ -9,7 +9,10 @@ import { ChannelLaunch } from '../../services/launchService';
 import { StyleFormula } from '../../services/styleFormulaService';
 
 /** Competitor watchlist + saved formulas for the signed-in user (auto refresh every 12 h). */
-export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => {
+export interface SharedEngineSource { ownerId: string; ownerName: string; channelId: string }
+export type EngineSaveResult = 'saved' | 'requested';
+
+export const useNicheData = (uid: string | undefined, youtubeApiKey: string, sharedSources: SharedEngineSource[] = [], myName = '') => {
     const watchStore = useMemo(() => uid ? createUserStore<WatchedChannel>(db, uid, 'niche_watchlist') : null, [uid]);
     const formulaStore = useMemo(() => uid ? createUserStore<StyleFormula>(db, uid, 'style_formulas') : null, [uid]);
     const historyStore = useMemo(() => uid ? createUserStore<NicheSearchRecord>(db, uid, 'niche_searches') : null, [uid]);
@@ -144,16 +147,47 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
         await kitStore?.remove(id);
     }, [kitStore]);
 
-    const saveEngine = useCallback(async (e: ScriptEngine) => {
+    // Engines of channels shared with me with the "full access" role (read-only copies kept by the owner's app)
+    const [sharedEngines, setSharedEngines] = useState<Record<string, ScriptEngine[]>>({});
+    const sourcesKey = sharedSources.map(s => `${s.ownerId}/${s.channelId}`).sort().join(',');
+    useEffect(() => {
+        if (!uid) return;
+        const unsubs = sharedSources.map(src => db.collection('users').doc(src.ownerId).collection('channels').doc(src.channelId).collection('shared_engines')
+            .onSnapshot((snap: any) => {
+                const list = snap.docs.map((d: any) => ({ ...d.data(), id: d.id, sharedOwnerId: src.ownerId, sharedOwnerName: src.ownerName }) as ScriptEngine);
+                setSharedEngines(prev => ({ ...prev, [`${src.ownerId}/${src.channelId}`]: list.map(x => ({ ...x, language: engineLanguage(x) })) }));
+            }, (err: any) => console.warn('Shared engines unavailable', src.channelId, err?.code || err)));
+        setSharedEngines(prev => Object.fromEntries(Object.entries(prev).filter(([k]) => sourcesKey.split(',').includes(k))));
+        return () => unsubs.forEach(u => u());
+    }, [uid, sourcesKey]);
+    const allEngines = useMemo(() => {
+        const own = new Set(engines.map(e => e.id));
+        return [...engines, ...Object.values(sharedEngines).flat().filter(e => !own.has(e.id))];
+    }, [engines, sharedEngines]);
+
+    /** Own engine: saved. Shared engine: the change is sent to the channel owner for approval. */
+    const saveEngine = useCallback(async (e: ScriptEngine): Promise<EngineSaveResult> => {
+        if (e.sharedOwnerId && e.sharedOwnerId !== uid) {
+            const { sharedOwnerId, sharedOwnerName, ...plain } = e;
+            const ref = db.collection('users').doc(sharedOwnerId).collection('channels').doc(e.myChannelId).collection('engine_requests').doc();
+            await ref.set(JSON.parse(JSON.stringify({
+                id: ref.id, engineId: e.id, channelId: e.myChannelId, channelName: e.myChannelName, competitorTitle: e.competitorTitle,
+                by: uid, byName: myName, at: new Date().toISOString(), status: 'pending',
+                proposed: { targetMinutes: plain.targetMinutes, prompts: plain.prompts, thumbStyle: plain.thumbStyle ?? null },
+            })));
+            return 'requested';
+        }
         setEngines(prev => [e, ...prev.filter(p => p.id !== e.id)]);
         const m = await engineStore?.save(e);
         if (m === 'local') setMode('local');
-    }, [engineStore]);
+        return 'saved';
+    }, [engineStore, uid, myName]);
 
     const removeEngine = useCallback(async (id: string) => {
+        if (!engines.some(e => e.id === id)) throw new Error('Đây là bộ máy của chủ kênh, chỉ chủ kênh mới xoá được.');
         setEngines(prev => prev.filter(p => p.id !== id));
         await engineStore?.remove(id);
-    }, [engineStore]);
+    }, [engineStore, engines]);
 
     const saveLaunch = useCallback(async (l: ChannelLaunch) => {
         const x = { ...l, updatedAt: new Date().toISOString() };
@@ -172,7 +206,7 @@ export const useNicheData = (uid: string | undefined, youtubeApiKey: string) => 
 
     return {
         launches, activeLaunch, setActiveLaunchId, saveLaunch, removeLaunch,
-        engines, saveEngine, removeEngine,
+        engines: allEngines, ownEngines: engines, saveEngine, removeEngine,
         history, addHistory, removeHistory, loadHistoryResults, kits, saveKit, removeKit,
         watchlist, formulas, mode, loaded, refreshing, progress,
         unseen: unseenAlertCount(watchlist),

@@ -401,12 +401,14 @@ const viData = {
     "manage_channel_settings": "Quản lý Cài đặt Kênh",
     "manage_channel_members": "Quản lý Thành viên",
     "manage_channel_roles": "Quản lý Vai trò",
-    "delete_channel": "Xóa Kênh"
+    "delete_channel": "Xóa Kênh",
+    "use_script_engine": "Dùng Bộ máy kịch bản của chủ kênh (sửa câu lệnh cần chủ kênh duyệt)"
   },
   "roles": {
     "owner": "Chủ sở hữu",
     "editor": "Biên tập viên",
-    "viewer": "Người xem"
+    "viewer": "Người xem",
+    "full": "Toàn quyền (như chủ kênh)"
   },
   "shareModal": {
     "title": "Chia sẻ \"{{channelName}}\"",

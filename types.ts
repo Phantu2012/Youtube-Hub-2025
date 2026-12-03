@@ -109,7 +109,8 @@ export type Permission =
   | 'manage_channel_settings' // Edit name, DNA, URL
   | 'manage_channel_members' // Invite, remove, change roles
   | 'manage_channel_roles'   // Create, edit, delete roles
-  | 'delete_channel';
+  | 'delete_channel'
+  | 'use_script_engine'; // use the owner's script engines (auto-run etc.); prompt edits need the owner's approval
 
 export interface Role {
     id: string; // e.g., 'owner', 'editor', 'voice_actor', or a UUID

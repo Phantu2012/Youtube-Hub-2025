@@ -112,6 +112,7 @@ export const ALL_PERMISSIONS: { id: Permission; labelKey: string; group: string;
     { id: 'manage_channel_members', labelKey: 'permissions.manage_channel_members', group: 'channel' },
     { id: 'manage_channel_roles', labelKey: 'permissions.manage_channel_roles', group: 'channel' },
     { id: 'delete_channel', labelKey: 'permissions.delete_channel', group: 'channel' },
+    { id: 'use_script_engine', labelKey: 'permissions.use_script_engine', group: 'channel' },
 ];
 
 export const ALL_PERMISSION_IDS = ALL_PERMISSIONS.map(p => p.id as Permission);
@@ -122,7 +123,8 @@ export const getDefaultRoles = (t: (key: string) => string): Role[] => {
     const editorPermissions = allPermissions.filter(p => ![
         'delete_channel',
         'manage_channel_roles',
-        'manage_channel_members'
+        'manage_channel_members',
+        'use_script_engine'
     ].includes(p));
 
     return [
@@ -136,6 +138,14 @@ export const getDefaultRoles = (t: (key: string) => string): Role[] => {
             id: 'editor',
             name: t('roles.editor'),
             permissions: editorPermissions,
+            isDefault: true,
+        },
+        {
+            // Everything the owner can do except deleting the channel and editing roles.
+            // Script-engine prompt changes are sent to the owner for approval.
+            id: 'full',
+            name: t('roles.full'),
+            permissions: allPermissions.filter(p => !['delete_channel', 'manage_channel_roles'].includes(p)),
             isDefault: true,
         },
         {
