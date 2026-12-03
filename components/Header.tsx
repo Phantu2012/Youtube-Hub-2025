@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard, BarChart3, Radar, BookOpen } from 'lucide-react';
+import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard, BarChart3, Radar, BookOpen, ClipboardList } from 'lucide-react';
 import { User } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 
@@ -10,10 +10,11 @@ interface HeaderProps {
     toggleTheme: () => void;
     onOpenSettings: () => void;
     onLogout: () => void;
-    activeView: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'admin';
-    setActiveView: (view: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'admin') => void;
+    activeView: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'tasks' | 'admin';
+    setActiveView: (view: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'tasks' | 'admin') => void;
     nicheAlerts?: number;
     guideAlerts?: number;
+    taskAlerts?: number;
 }
 
 const NavButton: React.FC<{
@@ -37,7 +38,7 @@ const NavButton: React.FC<{
     </button>
 );
 
-export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpenSettings, onLogout, activeView, setActiveView, nicheAlerts, guideAlerts }) => {
+export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpenSettings, onLogout, activeView, setActiveView, nicheAlerts, guideAlerts, taskAlerts }) => {
     const { t, language, setLanguage } = useTranslation();
     const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
     const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
@@ -106,6 +107,13 @@ export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpen
                         icon={<Calendar size={18}/>}
                         isActive={activeView === 'calendar'}
                         onClick={() => setActiveView('calendar')}
+                    />
+                    <NavButton
+                        label="Giao việc"
+                        icon={<ClipboardList size={18}/>}
+                        isActive={activeView === 'tasks'}
+                        onClick={() => setActiveView('tasks')}
+                        badge={taskAlerts}
                     />
                     <NavButton
                         label={t('header.guides')}

@@ -111,6 +111,22 @@ service cloud.firestore {
 
     // ===== SOP guides =====
     // Owner writes; people listed in sharedWith (and admins) can read.
+    match /tasks/{taskId} {
+      allow create: if isActive() && request.resource.data.creatorId == request.auth.uid
+        && request.resource.data.assigneeIds is list
+        && request.resource.data.assigneeIds.size() >= 1 && request.resource.data.assigneeIds.size() <= 20;
+      allow read: if isActive() && (resource.data.creatorId == request.auth.uid
+        || request.auth.uid in resource.data.assigneeIds || isAdmin());
+      allow update: if isActive() && (
+        (resource.data.creatorId == request.auth.uid && request.resource.data.creatorId == request.auth.uid)
+        || (request.auth.uid in resource.data.assigneeIds
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['progress', 'updatedAt', 'log'])
+            && request.resource.data.progress.diff(resource.data.progress).affectedKeys().hasOnly([request.auth.uid])
+            && request.resource.data.progress[request.auth.uid].status in ['todo', 'doing', 'review'])
+      );
+      allow delete: if isActive() && resource.data.creatorId == request.auth.uid;
+    }
+
     match /guides/{guideId} {
       allow create: if isActive() && request.resource.data.ownerId == request.auth.uid;
       allow read: if isActive() && (resource.data.ownerId == request.auth.uid

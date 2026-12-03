@@ -32,6 +32,8 @@ import { ShareChannelModal } from './components/ShareChannelModal';
 import { Dream100Modal } from './components/Dream100Modal';
 import { ChannelDashboard } from './components/ChannelDashboard';
 import { GuidesView } from './components/guides/GuidesView';
+import { TasksView } from './components/tasks/TasksView';
+import { useTasks } from './services/tasksService';
 import { useGuides } from './services/guidesService';
 import { ForceDeleteChannelModal } from './components/ForceDeleteChannelModal';
 import { ArchiveModal } from './components/ArchiveModal';
@@ -80,7 +82,7 @@ const App: React.FC = () => {
     const [dbError, setDbError] = useState(false);
     
     // View State
-    const [activeView, setActiveView] = useState<'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'admin'>('projects');
+    const [activeView, setActiveView] = useState<'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'tasks' | 'admin'>('projects');
     const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('theme') as 'light' | 'dark') || 'light');
     
     // --- Data State (Split for Safety) ---
@@ -88,6 +90,7 @@ const App: React.FC = () => {
     const [myChannels, setMyChannels] = useState<Channel[]>([]);
     const [sharedChannels, setSharedChannels] = useState<Channel[]>([]);
     const guides = useGuides(user);
+    const tasks = useTasks(user);
     
     // Projects
     const [myProjects, setMyProjects] = useState<Project[]>([]);
@@ -894,6 +897,7 @@ const App: React.FC = () => {
                     setActiveView={setActiveView}
                     nicheAlerts={nicheData.unseen}
                     guideAlerts={guides.unread}
+                    taskAlerts={tasks.open}
                 />
                 
                 <main className="flex-1 overflow-auto p-4 md:p-8">
@@ -1020,6 +1024,9 @@ const App: React.FC = () => {
                         />
                     )}
                     
+                    {activeView === 'tasks' && user && (
+                        <TasksView user={user} channels={channels} mine={tasks.mine} given={tasks.given} error={tasks.error} showToast={showToast} />
+                    )}
                     {activeView === 'guides' && user && (
                         <GuidesView user={user} channels={channels} owned={guides.owned} shared={guides.shared}
                                     myProgress={guides.myProgress} error={guides.error} showToast={showToast} />
