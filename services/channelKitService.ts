@@ -6,6 +6,7 @@ import { apiGet } from './channelAnalyticsService';
 import { GEMINI_IMAGE_MODELS } from './modelCatalog';
 import { classifyGeminiError, markSick, maskKey, rotatedKeys } from './geminiKeys';
 import { ThumbImage, blobToBase64, callAI, parseJsonLoose } from './aiClient';
+import { avatarText, composeAvatarPrompt, composeBannerPrompt } from './brandImages';
 
 // "Bộ khởi tạo kênh": a full launch kit for a NEW channel inspired by (not copying) a chosen channel.
 
@@ -13,7 +14,7 @@ export type KitMarket = 'vi-mixed' | 'en';
 export type HandleStatus = 'free' | 'taken' | 'unknown' | 'invalid';
 
 export interface KitName { name: string; handle: string; why: string; handleStatus?: HandleStatus }
-export interface KitImagePrompt { concept: string; promptMidjourney: string; promptGeneral: string }
+export interface KitImagePrompt { concept: string; promptMidjourney: string; promptGeneral: string; text?: string }
 
 export interface ChannelKit {
     id: string;
@@ -143,8 +144,8 @@ ${opts.formula ? `\nCÔNG THỨC ĐÃ PHÂN TÍCH:\n${formulaToText(opts.formula
 
 Yêu cầu chi tiết:
 1. names: 5 phương án tên kênh dễ nhớ, dễ đọc, gợi đúng ngách; mỗi cái có handle (chỉ chữ thường không dấu, số, dấu chấm/gạch, 3-30 ký tự, không có @) và why (1 câu).
-2. avatar: ảnh đại diện 800x800, hiển thị dạng tròn rất nhỏ (98px) → biểu tượng đơn giản, tương phản cao, chủ thể nằm giữa, không chữ nhỏ. promptMidjourney kết thúc bằng "--ar 1:1 --v 6"; promptGeneral cho Gemini/ChatGPT. Prompt viết bằng TIẾNG ANH.
-3. banner: ảnh bìa 2560x1440. Tên kênh (bannerText) và khẩu hiệu (tagline) đặt trong vùng an toàn chính giữa 1546x423; hai bên và trên dưới chỉ là nền trang trí mở rộng. promptMidjourney kết thúc bằng "--ar 16:9 --v 6". Prompt tiếng Anh, nói rõ vị trí vùng an toàn. bannerText/tagline theo ngôn ngữ kênh.
+2. avatar: ảnh đại diện 800x800, YouTube cắt tròn và hiển thị rất nhỏ (48-98px). text: chữ in trên avatar, CỰC NGẮN lấy từ tên kênh (chữ viết tắt 1-3 ký tự, hoặc 1 từ ngắn nhất, dễ nhận ra). promptGeneral/promptMidjourney: CHỈ mô tả hình ảnh (biểu tượng đơn giản, nền, ánh sáng, phong cách), KHÔNG mô tả chữ, kích thước hay vị trí chữ (app tự thêm phần chữ và bố cục chuẩn). Prompt TIẾNG ANH.
+3. banner: ảnh bìa 2560x1440. bannerText = đúng tên kênh; tagline = khẩu hiệu 3-7 từ, cuốn hút, nói rõ kênh mang lại gì, theo ngôn ngữ kênh. promptGeneral/promptMidjourney: CHỈ mô tả cảnh nền trải rộng toàn khung (phong cách, màu, ánh sáng, chủ đề), KHÔNG mô tả chữ hay vị trí chữ (app tự thêm). Prompt TIẾNG ANH.
 4. brand: 3-4 màu (tên + mã hex) và 1-2 font gợi ý, đồng bộ avatar, bìa, thumbnail.
 5. description: mô tả kênh tối đa 900 ký tự (CHƯA gồm hashtag). 150 ký tự đầu chứa từ khóa chính. Có lịch đăng và lời mời đăng ký. Không chèn hashtag vào description.
 6. hashtags: 4-5 hashtag cho cuối mô tả.
@@ -153,7 +154,7 @@ Yêu cầu chi tiết:
 9. positioning: audience, 3-4 pillars (chuyên mục), differentiation (khác kênh mẫu ở đâu), uploadSchedule, firstVideos (5 tiêu đề video đầu tiên, nguyên bản).
 
 Chỉ trả về JSON:
-{"names":[{"name":"","handle":"","why":""}],"avatar":{"concept":"","promptMidjourney":"","promptGeneral":""},"banner":{"concept":"","promptMidjourney":"","promptGeneral":"","bannerText":"","tagline":""},"brand":{"colors":[{"name":"","hex":"#000000"}],"fonts":[""]},"description":"","hashtags":[""],"channelKeywords":[""],"videoTags":[""],"positioning":{"audience":"","pillars":[""],"differentiation":"","uploadSchedule":"","firstVideos":[""]}}`;
+{"names":[{"name":"","handle":"","why":""}],"avatar":{"concept":"","promptMidjourney":"","promptGeneral":"","text":""},"banner":{"concept":"","promptMidjourney":"","promptGeneral":"","bannerText":"","tagline":""},"brand":{"colors":[{"name":"","hex":"#000000"}],"fonts":[""]},"description":"","hashtags":[""],"channelKeywords":[""],"videoTags":[""],"positioning":{"audience":"","pillars":[""],"differentiation":"","uploadSchedule":"","firstVideos":[""]}}`;
 
     const text = await callAI(ai.provider, ai.model, apiKey, prompt, images);
     const j = parseJsonLoose(text);
@@ -180,7 +181,7 @@ export const buildKit = (j: any, c: { id: string; title: string }, opts: { marke
     const videoTags = fitTags(tagRaw);
     if (channelKeywords.length < kwRaw.length || videoTags.length < tagRaw.length) warnings.push('Đã bỏ bớt một số tags trùng hoặc vượt giới hạn 500 ký tự.');
 
-    const img = (x: any): KitImagePrompt => ({ concept: str(x?.concept), promptMidjourney: str(x?.promptMidjourney), promptGeneral: str(x?.promptGeneral || x?.promptMidjourney) });
+    const img = (x: any): KitImagePrompt => ({ concept: str(x?.concept), promptMidjourney: str(x?.promptMidjourney), promptGeneral: str(x?.promptGeneral || x?.promptMidjourney), text: str(x?.text) || undefined });
     return {
         id: `kit-${c.id}-${Date.now()}`,
         createdAt: new Date().toISOString(),
@@ -235,11 +236,11 @@ export const kitToText = (k: ChannelKit): string => [
     ...k.names.map((n, i) => `${i + 1}. ${n.name}  @${n.handle}${n.handleStatus === 'free' ? ' (handle còn trống)' : n.handleStatus === 'taken' ? ' (handle đã có người dùng)' : ''}\n   ${n.why}`),
     '',
     `2. ẢNH ĐẠI DIỆN (${AVATAR_SIZE.w}x${AVATAR_SIZE.h} px)`,
-    `Ý tưởng: ${k.avatar.concept}`, `Midjourney: ${k.avatar.promptMidjourney}`, `Gemini/ChatGPT: ${k.avatar.promptGeneral}`,
+    `Chữ trên ảnh đại diện: ${avatarText(k)}`, `Ý tưởng: ${k.avatar.concept}`, `Prompt đầy đủ có chữ (Gemini/ChatGPT): ${composeAvatarPrompt(k)}`, `Midjourney: ${composeAvatarPrompt(k, 'mj')}`,
     '',
     `3. ẢNH BÌA (${BANNER_SIZE.w}x${BANNER_SIZE.h} px, vùng an toàn chữ ${BANNER_SAFE.w}x${BANNER_SAFE.h} px ở giữa)`,
-    `Chữ trên bìa: ${k.banner.bannerText} — ${k.banner.tagline}`,
-    `Ý tưởng: ${k.banner.concept}`, `Midjourney: ${k.banner.promptMidjourney}`, `Gemini/ChatGPT: ${k.banner.promptGeneral}`,
+    `Chữ trên bìa: ${k.names[k.chosenIndex ?? 0]?.name || k.banner.bannerText} — ${k.banner.tagline}`,
+    `Ý tưởng: ${k.banner.concept}`, `Prompt đầy đủ có chữ (Gemini/ChatGPT): ${composeBannerPrompt(k)}`, `Midjourney: ${composeBannerPrompt(k, 'mj')}`,
     '',
     '4. NHẬN DIỆN',
     `Màu: ${k.brand.colors.map(c => `${c.name} ${c.hex}`).join(', ')}`, `Font: ${k.brand.fonts.join(', ')}`,
@@ -377,8 +378,8 @@ Khác biệt: ${kit.positioning.differentiation}
 Mô tả cũ: ${kit.description.slice(0, 800)}
 
 Yêu cầu:
-- avatar: ảnh 800x800 hiển thị tròn nhỏ 98px; biểu tượng đơn giản thể hiện tên "${n.name}", tương phản cao, không chữ nhỏ. promptMidjourney kết thúc "--ar 1:1 --v 6"; promptGeneral cho Gemini/ChatGPT; prompt bằng TIẾNG ANH.
-- banner: 2560x1440; bannerText chính là tên kênh "${n.name}"; tagline ngắn hợp tên; chữ đặt trong vùng an toàn giữa 1546x423; promptMidjourney kết thúc "--ar 16:9 --v 6"; prompt tiếng Anh, nói rõ vùng an toàn.
+- avatar: 800x800, YouTube cắt tròn, hiển thị rất nhỏ. text: chữ in trên avatar, CỰC NGẮN lấy từ tên "${n.name}" (viết tắt 1-3 ký tự hoặc 1 từ ngắn nhất). promptGeneral/promptMidjourney: CHỈ mô tả hình ảnh (biểu tượng đơn giản thể hiện tên, nền, phong cách, tương phản cao), KHÔNG mô tả chữ hay vị trí chữ; TIẾNG ANH.
+- banner: 2560x1440; bannerText = đúng "${n.name}"; tagline = khẩu hiệu 3-7 từ cuốn hút hợp tên, theo ngôn ngữ kênh. promptGeneral/promptMidjourney: CHỈ mô tả cảnh nền trải rộng toàn khung, KHÔNG mô tả chữ hay vị trí chữ (app tự thêm); TIẾNG ANH.
 - brand: 3-4 màu (tên + hex) và 1-2 font hợp tinh thần tên kênh.
 - description: tối đa 900 ký tự, KHÔNG chèn hashtag; câu đầu có tên kênh và từ khóa chính; có lịch đăng và lời mời đăng ký.
 - hashtags: 4-5 cái, trong đó có 1 hashtag là tên kênh viết liền.
@@ -387,7 +388,7 @@ Yêu cầu:
 - positioning: audience, 3-4 pillars, differentiation, uploadSchedule, firstVideos (5 tiêu đề video đầu tiên hợp với tên kênh).
 
 Chỉ trả về JSON:
-{"avatar":{"concept":"","promptMidjourney":"","promptGeneral":""},"banner":{"concept":"","promptMidjourney":"","promptGeneral":"","bannerText":"","tagline":""},"brand":{"colors":[{"name":"","hex":"#000000"}],"fonts":[""]},"description":"","hashtags":[""],"channelKeywords":[""],"videoTags":[""],"positioning":{"audience":"","pillars":[""],"differentiation":"","uploadSchedule":"","firstVideos":[""]}}`;
+{"avatar":{"concept":"","promptMidjourney":"","promptGeneral":"","text":""},"banner":{"concept":"","promptMidjourney":"","promptGeneral":"","bannerText":"","tagline":""},"brand":{"colors":[{"name":"","hex":"#000000"}],"fonts":[""]},"description":"","hashtags":[""],"channelKeywords":[""],"videoTags":[""],"positioning":{"audience":"","pillars":[""],"differentiation":"","uploadSchedule":"","firstVideos":[""]}}`;
     const j = parseJsonLoose(await callAI(ai.provider, ai.model, apiKey, prompt, [], { maxTokens: 8000 }));
     const rebuilt = buildKit({ ...j, names: kit.names.map(x => ({ name: x.name, handle: x.handle, why: x.why })) }, { id: kit.sourceChannelId, title: kit.sourceChannelTitle }, { market: kit.market, direction: kit.direction }, ai);
     return {

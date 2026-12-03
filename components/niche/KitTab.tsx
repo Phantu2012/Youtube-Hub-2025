@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Copy, Download, Loader, Trash2, Wand2, CheckCircle2, XCircle, HelpCircle, PlusCircle, Image as ImageIcon, AlertTriangle, RefreshCw, Rocket } from 'lucide-react';
 import { AIModel, AIProvider, ApiKeys } from '../../types';
 import { NicheData } from './useWatchlist';
+import { BrandImageResult, avatarText, composeAvatarPrompt, composeBannerPrompt, kitName, makeBrandImage } from '../../services/brandImages';
 import {
     AVATAR_SIZE, BANNER_SAFE, BANNER_SIZE, ChannelKit, DESCRIPTION_MAX, KitMarket, TAGS_MAX,
-    checkHandles, fullDescription, generateKitImage, kitToText, tagsLength, rewriteKitForName, normalizeHandle, isValidHandle,
+    checkHandles, fullDescription, kitToText, tagsLength, rewriteKitForName, normalizeHandle, isValidHandle,
 } from '../../services/channelKitService';
 
 type Toast = (message: string, type: 'success' | 'error' | 'info') => void;
@@ -26,6 +27,38 @@ const Box: React.FC<{ title: string; right?: React.ReactNode; children: React.Re
 
 const Meter: React.FC<{ used: number; max: number }> = ({ used, max }) => (
     <span className={used > max ? 'text-red-500 font-semibold' : ''}>{used}/{max} ký tự</span>
+);
+
+/** Banner as each device shows it: TV = whole image, desktop = 2560x423 band, phone = 1546x423 centre. */
+const BannerPreview: React.FC<{ src: string }> = ({ src }) => {
+    const crop = (wPct: number, hPct: number, label: string, width: string) => (
+        <div className="space-y-1">
+            <div className="relative overflow-hidden rounded border border-gray-300 dark:border-gray-600" style={{ width, aspectRatio: `${2560 * wPct} / ${1440 * hPct}` }}>
+                <img src={src} alt={label} className="absolute max-w-none" style={{ width: `${100 / wPct}%`, left: `${-((1 - wPct) / 2) * (100 / wPct)}%`, top: `${-((1 - hPct) / 2) * (100 / hPct)}%` }} />
+            </div>
+            <div className="text-[11px] text-gray-500">{label}</div>
+        </div>
+    );
+    return (
+        <div className="space-y-2">
+            {crop(1, 1, 'TV: thấy toàn bộ ảnh', '100%')}
+            {crop(1, 423 / 1440, 'Máy tính: dải giữa 2560×423', '100%')}
+            {crop(1546 / 2560, 423 / 1440, 'Điện thoại: chỉ thấy vùng 1546×423 ở giữa', '62%')}
+        </div>
+    );
+};
+
+/** Avatar as YouTube shows it: round, at real sizes. */
+const AvatarPreview: React.FC<{ src: string }> = ({ src }) => (
+    <div className="flex items-end gap-4">
+        {[128, 98, 48, 32].map(px => (
+            <div key={px} className="text-center space-y-1">
+                <img src={src} alt="avatar" className="rounded-full object-cover border border-gray-300 dark:border-gray-600" style={{ width: px, height: px }} />
+                <div className="text-[11px] text-gray-500">{px}px</div>
+            </div>
+        ))}
+        <span className="text-[11px] text-gray-500 pb-5">Cỡ thật trên YouTube: 98px (trang kênh), 48px và 32px (bình luận, điện thoại)</span>
+    </div>
 );
 
 const PromptRow: React.FC<{ label: string; text: string; showToast: Toast }> = ({ label, text, showToast }) => text ? (
@@ -62,6 +95,8 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selec
     const [nameIdx, setNameIdx] = useState(0);
     const [checking, setChecking] = useState(false);
     const [imgBusy, setImgBusy] = useState<'avatar' | 'banner' | null>(null);
+    const [imgStep, setImgStep] = useState('');
+    const [imgNote, setImgNote] = useState<Record<string, BrandImageResult | undefined>>({});
     const [images, setImages] = useState<Record<string, { avatar?: string; banner?: string }>>({});
     const [creating, setCreating] = useState(false);
     const [rewriting, setRewriting] = useState('');
@@ -126,13 +161,34 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selec
         finally { setChecking(false); }
     };
 
-    const makeImage = async (kind: 'avatar' | 'banner') => {
-        setImgBusy(kind);
+    const makeImage = async (kind: 'avatar' | 'banner', appText = false) => {
+        setImgBusy(kind); setImgStep('');
         try {
-            const url = await generateKitImage(kind, kit, apiKeys, selectedProvider);
-            setImages(m => ({ ...m, [kit.id]: { ...(m[kit.id] || {}), [kind]: url } }));
+            const r = await makeBrandImage(kind, kit, apiKeys, selectedProvider, setImgStep, appText);
+            setImages(m => ({ ...m, [kit.id]: { ...(m[kit.id] || {}), [kind]: r.url } }));
+            setImgNote(m => ({ ...m, [`${kit.id}:${kind}`]: r }));
+            showToast(r.note, r.mode === 'ai' ? 'success' : 'info');
         } catch (e: any) { showToast(e?.message || String(e), 'error'); }
-        finally { setImgBusy(null); }
+        finally { setImgBusy(null); setImgStep(''); }
+    };
+
+    const ImageActions: React.FC<{ kind: 'avatar' | 'banner' }> = ({ kind }) => {
+        const r = imgNote[`${kit.id}:${kind}`];
+        const url = imgs[kind];
+        const file = kind === 'avatar' ? `avatar-${slug(picked?.name || '')}-800x800.png` : `banner-${slug(picked?.name || '')}-2560x1440.jpg`;
+        return (
+            <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                    <button onClick={() => makeImage(kind)} disabled={!!imgBusy} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60">
+                        {imgBusy === kind ? <Loader size={14} className="animate-spin" /> : <Wand2 size={14} />} Tạo ảnh có chữ
+                    </button>
+                    <button onClick={() => makeImage(kind, true)} disabled={!!imgBusy} title="AI chỉ vẽ nền, app tự in chữ: đúng chính tả 100%" className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-sm disabled:opacity-60">Chữ do app in</button>
+                    {url && <button onClick={() => saveDataUrl(url, file)} className="flex items-center gap-1 text-sm text-primary"><Download size={14} /> Tải ảnh</button>}
+                </div>
+                {imgBusy === kind && imgStep && <p className="text-xs text-gray-500">{imgStep}</p>}
+                {r && <p className={`text-xs ${r.mode === 'ai' ? 'text-green-600' : 'text-gray-600 dark:text-gray-300'}`}>{r.note}</p>}
+            </div>
+        );
     };
 
     const exportTxt = () => {
@@ -246,38 +302,21 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selec
 
                 <div className="grid md:grid-cols-2 gap-4">
                     <Box title={`2. Ảnh đại diện (${AVATAR_SIZE.w}×${AVATAR_SIZE.h} px)`}>
+                        <p className="text-sm"><b>Chữ trên ảnh:</b> "{avatarText(kit)}" <span className="text-gray-500">(viết tắt từ tên kênh, đọc được cả khi hiển thị rất nhỏ)</span></p>
                         <p className="text-sm">{kit.avatar.concept}</p>
-                        <PromptRow label="Prompt Midjourney" text={kit.avatar.promptMidjourney} showToast={showToast} />
-                        <PromptRow label="Prompt Gemini / ChatGPT" text={kit.avatar.promptGeneral} showToast={showToast} />
-                        <div className="flex items-center gap-2">
-                            <button onClick={() => makeImage('avatar')} disabled={!!imgBusy} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60">
-                                {imgBusy === 'avatar' ? <Loader size={14} className="animate-spin" /> : <Wand2 size={14} />} Tạo ảnh ngay
-                            </button>
-                            {imgs.avatar && <button onClick={() => saveDataUrl(imgs.avatar!, `avatar-${slug(picked?.name || '')}-800x800.png`)} className="flex items-center gap-1 text-sm text-primary"><Download size={14} /> Tải PNG</button>}
-                        </div>
-                        {imgs.avatar && <img src={imgs.avatar} alt="avatar" className="w-32 h-32 rounded-full object-cover border" />}
+                        <PromptRow label="Prompt đầy đủ có chữ (Nano Banana / Gemini / ChatGPT)" text={composeAvatarPrompt(kit)} showToast={showToast} />
+                        <PromptRow label="Prompt Midjourney" text={composeAvatarPrompt(kit, 'mj')} showToast={showToast} />
+                        <ImageActions kind="avatar" />
+                        {imgs.avatar && <AvatarPreview src={imgs.avatar} />}
                     </Box>
 
                     <Box title={`3. Ảnh bìa (${BANNER_SIZE.w}×${BANNER_SIZE.h} px)`}>
-                        <p className="text-sm"><b>Chữ trên bìa:</b> {kit.banner.bannerText}{kit.banner.tagline ? ` — ${kit.banner.tagline}` : ''}</p>
+                        <p className="text-sm"><b>Chữ trên bìa:</b> "{kitName(kit)}"{kit.banner.tagline ? <> — "{kit.banner.tagline}"</> : ''}</p>
                         <p className="text-sm">{kit.banner.concept}</p>
-                        <PromptRow label="Prompt Midjourney" text={kit.banner.promptMidjourney} showToast={showToast} />
-                        <PromptRow label="Prompt Gemini / ChatGPT" text={kit.banner.promptGeneral} showToast={showToast} />
-                        <div className="flex items-center gap-2">
-                            <button onClick={() => makeImage('banner')} disabled={!!imgBusy} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60">
-                                {imgBusy === 'banner' ? <Loader size={14} className="animate-spin" /> : <Wand2 size={14} />} Tạo ảnh ngay
-                            </button>
-                            {imgs.banner && <button onClick={() => saveDataUrl(imgs.banner!, `banner-${slug(picked?.name || '')}-2560x1440.png`)} className="flex items-center gap-1 text-sm text-primary"><Download size={14} /> Tải PNG</button>}
-                        </div>
-                        {imgs.banner && (
-                            <div className="relative">
-                                <img src={imgs.banner} alt="banner" className="w-full rounded border" />
-                                <div className="absolute border-2 border-dashed border-yellow-400 pointer-events-none"
-                                    style={{ left: `${(1 - BANNER_SAFE.w / BANNER_SIZE.w) * 50}%`, right: `${(1 - BANNER_SAFE.w / BANNER_SIZE.w) * 50}%`, top: `${(1 - BANNER_SAFE.h / BANNER_SIZE.h) * 50}%`, bottom: `${(1 - BANNER_SAFE.h / BANNER_SIZE.h) * 50}%` }} />
-                                <div className="text-[11px] text-gray-500 mt-1">Khung vàng = vùng an toàn {BANNER_SAFE.w}×{BANNER_SAFE.h} (hiện trên mọi thiết bị). AI vẽ chữ có thể sai chính tả, nên thêm chữ bằng Canva/Photoshop nếu cần.</div>
-                            </div>
-                        )}
-                        {!imgs.banner && <p className="text-xs text-gray-500">Đặt tên kênh và khẩu hiệu trong vùng an toàn {BANNER_SAFE.w}×{BANNER_SAFE.h} px ở chính giữa; phần còn lại chỉ để nền.</p>}
+                        <PromptRow label="Prompt đầy đủ có chữ (Nano Banana / Gemini / ChatGPT)" text={composeBannerPrompt(kit)} showToast={showToast} />
+                        <PromptRow label="Prompt Midjourney" text={composeBannerPrompt(kit, 'mj')} showToast={showToast} />
+                        <ImageActions kind="banner" />
+                        {imgs.banner ? <BannerPreview src={imgs.banner} /> : <p className="text-xs text-gray-500">Mọi chữ được đặt trong vùng {BANNER_SAFE.w}×{BANNER_SAFE.h} px ở giữa: vùng duy nhất điện thoại, máy tính và TV đều hiển thị. Phần còn lại chỉ là nền.</p>}
                     </Box>
                 </div>
 
