@@ -25,9 +25,10 @@ interface ProjectListProps {
     getProjectPermissions: (project: Project) => Permission[];
     onOpenArchive: (projectIds: string[] | null) => void;
     onOpenChannelHub?: (channelId: string, tab: 'profile' | 'log') => void;
+    onShareChannel?: (channel: Channel) => void;
 }
 
-export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions, onOpenArchive, onOpenChannelHub }) => {
+export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, projectsByChannel, user, channelMembers, onSelectProject, isLoading, onAddChannel, onAddVideo, onManageDream100, missingIndexError, onDeleteMultiple, onUpdateMultipleStatus, getChannelPermissions, getProjectPermissions, onOpenArchive, onOpenChannelHub, onShareChannel }) => {
     // Collapsed channels (only the name and counts show). Remembered on this browser; channels start collapsed.
     const COLLAPSE_KEY = 'ytbhub-collapsed-channels';
     const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '{}'); } catch { return {}; } });
@@ -395,6 +396,13 @@ export const ProjectList: React.FC<ProjectListProps> = ({ projects, channels, pr
                                 <div className="flex items-center gap-2">
                                     {!isGhost && (
                                         <>
+                                            {onShareChannel && (isOwner || channelPerms.includes('manage_channel_members')) && <button
+                                                onClick={() => onShareChannel(channel)}
+                                                title="Chia sẻ kênh cho nhân sự"
+                                                className="flex items-center gap-2 text-sm bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 font-bold py-2 px-3 rounded-lg hover:bg-amber-100"
+                                            >
+                                                <Share2 size={16} /> Chia sẻ{(channel.memberIds?.length || 0) > 0 ? ` (${channel.memberIds!.length})` : ''}
+                                            </button>}
                                             {onOpenChannelHub && <button
                                                 onClick={() => onOpenChannelHub(channel.id, 'profile')}
                                                 className="flex items-center gap-2 text-sm bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-500/40 font-bold py-2 px-3 rounded-lg hover:bg-indigo-100"

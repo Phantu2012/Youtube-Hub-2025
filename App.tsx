@@ -939,6 +939,7 @@ const App: React.FC = () => {
                             getProjectPermissions={getPermissionsForProject}
                             onOpenArchive={(ids) => setArchiveState({ open: true, ids })}
                             onOpenChannelHub={(channelId, tab) => setChannelHub({ channelId, tab })}
+                            onShareChannel={(c) => setShareChannel(c)}
                             onAddVideo={(channelId) => {
                                 if (!canCreateProject(getPermissionsForChannel(channelId))) {
                                     showToast('Bạn không có quyền thực hiện thao tác này trên kênh.', 'error');
