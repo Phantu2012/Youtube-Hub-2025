@@ -124,7 +124,7 @@ const App: React.FC = () => {
     const [missingIndexError, setMissingIndexError] = useState<{ message: string, url: string | null } | null>(null);
 
     // Settings State
-    const [apiKeys, setApiKeys] = useState<ApiKeys>(() => loadApiKeys(null));
+    const [apiKeys, setApiKeys] = useState<ApiKeys>(() => loadApiKeys(auth.currentUser?.uid || null));
     const [selectedProvider, setSelectedProvider] = useState<AIProvider>(() => (localStorage.getItem('ai-provider') as AIProvider) || 'gemini');
     const [selectedModel, setSelectedModel] = useState<AIModel>(() => normalizeModel(localStorage.getItem('ai-model') || '', localStorage.getItem('ai-provider') || 'gemini'));
     const [globalAutomationSteps, setGlobalAutomationSteps] = useState<AutomationStep[]>(DEFAULT_AUTOMATION_STEPS);
@@ -1057,6 +1057,7 @@ const App: React.FC = () => {
                 selectedModel={selectedModel}
                 currentChannels={channels}
                 onSave={handleSaveSettings}
+                onKeysChange={(k) => { setApiKeys(k); saveApiKeys(user?.uid, k); }}
                 onAddChannel={handleAddChannel}
                 onUpdateChannel={handleUpdateChannel}
                 onDeleteChannel={handleDeleteChannel}

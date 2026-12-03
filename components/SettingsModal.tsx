@@ -19,6 +19,8 @@ interface SettingsModalProps {
     selectedModel: AIModel;
     currentChannels: ChannelDna;
     onSave: (settings: { apiKeys: ApiKeys, selectedProvider: AIProvider, selectedModel: AIModel }) => void;
+    /** Called on every key edit so keys are kept in this browser right away, without pressing Save. */
+    onKeysChange?: (keys: ApiKeys) => void;
     onAddChannel: (channel: Omit<Channel, 'id' | 'ownerId' | 'members' | 'roles'>) => Promise<void>;
     onUpdateChannel: (channel: Channel) => void;
     onDeleteChannel: (channelId: string) => void;
@@ -106,7 +108,7 @@ const ApiKeyInput: React.FC<{
     );
 };
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, user, apiKeys, selectedProvider, selectedModel, currentChannels, onSave, onAddChannel, onUpdateChannel, onDeleteChannel, onShareChannel, showToast, onUpdateChannelRoles }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, user, apiKeys, selectedProvider, selectedModel, currentChannels, onSave, onKeysChange, onAddChannel, onUpdateChannel, onDeleteChannel, onShareChannel, showToast, onUpdateChannelRoles }) => {
     const { t } = useTranslation();
     const [activeTab, setActiveTab] = useState<'general' | 'channels' | 'roles'>('general');
     const [localApiKeys, setLocalApiKeys] = useState(apiKeys);
@@ -147,8 +149,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, u
         };
     }, []);
 
+    // The modal stays mounted while closed, so refresh the fields from the saved keys every time it opens
+    // (otherwise it keeps the empty keys it was created with before the account's keys finished loading).
+    useEffect(() => {
+        if (!isOpen) return;
+        setLocalApiKeys(apiKeys);
+        setLocalProvider(selectedProvider);
+        setLocalModel(normalizeModel(selectedModel, selectedProvider));
+    }, [isOpen]);
+
     const handleApiKeyChange = (provider: keyof ApiKeys, value: string) => {
-        setLocalApiKeys(prev => ({ ...prev, [provider]: value }));
+        const next = { ...localApiKeys, [provider]: value };
+        setLocalApiKeys(next);
+        onKeysChange?.(next);
     };
     
     const handleChannelChange = (id: string, field: 'name' | 'dna' | 'channelUrl', value: string) => {
