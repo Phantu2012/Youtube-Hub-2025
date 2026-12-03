@@ -334,7 +334,7 @@ export const draftToProject = (draft: ScriptDraft, lang: 'vi' | 'en', thumbnailD
         channelId: draft.channelId,
         projectName: draft.title,
         publishDateTime: new Date().toISOString(),
-        status: ProjectStatus.Production,
+        status: ProjectStatus.Idea,
         scriptEngineId: draft.engineId,
         videoTitle: pk?.bestTitle || draft.title,
         thumbnailData,

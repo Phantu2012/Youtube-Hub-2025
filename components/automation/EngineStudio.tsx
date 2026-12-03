@@ -97,7 +97,7 @@ export const EngineStudio: React.FC<Props> = (p) => {
                                     {x.thumbnailData ? <img src={x.thumbnailData} alt="" className="w-24 aspect-video object-cover rounded shrink-0" /> : <div className="w-24 aspect-video rounded bg-gray-200 dark:bg-gray-700 shrink-0" />}
                                     <div className="min-w-0 flex-1">
                                         <div className="font-semibold truncate">{x.videoTitle || x.projectName}</div>
-                                        <div className="text-xs text-gray-500">{new Date(x.publishDateTime).toLocaleDateString('vi-VN')} · {w.toLocaleString('vi-VN')} chữ (~{Math.round(w / WORDS_PER_MINUTE)} phút) · {x.status === ProjectStatus.Production ? 'Sản xuất' : x.status}</div>
+                                        <div className="text-xs text-gray-500">{new Date(x.publishDateTime).toLocaleDateString('vi-VN')} · {w.toLocaleString('vi-VN')} chữ (~{Math.round(w / WORDS_PER_MINUTE)} phút) · {x.status === ProjectStatus.Idea ? 'Ý tưởng' : x.status === ProjectStatus.Production ? 'Sản xuất' : x.status}</div>
                                     </div>
                                     <ExternalLink size={15} className="text-gray-400" />
                                 </button>
