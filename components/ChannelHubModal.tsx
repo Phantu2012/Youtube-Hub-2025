@@ -128,8 +128,9 @@ export const ChannelHubModal: React.FC<Props> = ({ channel, kit, initialTab, can
                         </>
                     ) : (
                         <div className="text-sm space-y-3">
-                            <p className="text-gray-500">Kênh này không được tạo từ Bộ khởi tạo kênh nên chưa có hồ sơ (tên, ảnh, mô tả, tags…).</p>
-                            <button onClick={onOpenNiche} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white font-semibold"><Rocket size={15} /> Mở Săn ngách → Lập kênh mới</button>
+                            {canEdit ? <p className="text-gray-500">Kênh này không được tạo từ Bộ khởi tạo kênh nên chưa có hồ sơ (tên, ảnh, mô tả, tags…).</p>
+                                : <p className="text-gray-500">Chủ kênh chưa chia sẻ hồ sơ kênh này. Hồ sơ sẽ hiện ở đây sau khi chủ kênh mở app (bản mới nhất) một lần; bấm F5 để tải lại.</p>}
+                            {canEdit && <button onClick={onOpenNiche} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white font-semibold"><Rocket size={15} /> Mở Săn ngách → Lập kênh mới</button>}
                             <Field title="DNA kênh" text={channel.dna || ''} toast={showToast} />
                         </div>
                     ))}

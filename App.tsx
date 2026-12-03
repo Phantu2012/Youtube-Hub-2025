@@ -764,10 +764,10 @@ const App: React.FC = () => {
         nicheData.kits.forEach(k => {
             const ch = k.createdChannelId ? myChannels.find(c => c.id === k.createdChannelId) : undefined;
             if (!ch || ch.ownerId !== user.uid) return;
-            const copy = cleanUndefined(k);
+            const copy = JSON.parse(JSON.stringify(k));   // plain data only (no undefined anywhere, also inside arrays)
             if (stableJson(ch.profileKit || null) === stableJson(copy)) return;   // Firestore returns map keys in its own order
             db.collection('users').doc(user.uid).collection('channels').doc(ch.id).update({ profileKit: copy })
-                .catch(e => console.warn('Could not share channel profile', ch.id, e));
+                .catch(e => { console.warn('Could not share channel profile', ch.id, e); showToast(`Không chia sẻ được hồ sơ kênh "${ch.name}" cho nhân sự: ${e?.code || e?.message || e}`, 'error'); });
         });
     }, [user?.uid, nicheData.kits, myChannels]);
 
