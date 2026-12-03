@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Square, Loader, CheckCircle2, XCircle, Clock, Bot } from 'lucide-react';
+import { Play, Square, Loader, CheckCircle2, XCircle, Clock, Bot, RotateCcw } from 'lucide-react';
 import { AIModel, AIProvider, ApiKeys, Channel, IdeaStatus, Project } from '../../types';
 import { NicheData } from './useWatchlist';
 import { WORDS_PER_MINUTE } from '../../services/competitorEngine';
@@ -64,6 +64,17 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
         if (q) process(q);
     };
 
+    /** Put items back in line and run: 'errors' = only failed ones, 'all' = every item, or one idea id. */
+    const rerun = (which: 'errors' | 'all' | string) => {
+        if (!queue || running) return;
+        const doneCount = queue.items.filter(i => i.status === 'done').length;
+        if (which === 'all' && doneCount && !window.confirm(`${doneCount} kịch bản đã xong sẽ được viết lại và lưu thành dự án MỚI (dự án cũ vẫn giữ). Tiếp tục?`)) return;
+        const hit = (i: QueueItem) => which === 'all' ? true : which === 'errors' ? i.status === 'error' : i.ideaId === which;
+        const q: QueueState = { ...queue, draft: null, items: queue.items.map(i => hit(i) ? { ...i, status: 'waiting', message: '', words: undefined } : i) };
+        setQueue(q);
+        process(q);
+    };
+
     const process = async (initial: QueueState) => {
         const engine = data.engines.find(e => e.id === initial.engineId);
         if (!engine) { showToast('Không tìm thấy bộ máy kịch bản của hàng đợi.', 'error'); return; }
@@ -81,11 +92,28 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
                 setItem(item.ideaId, { status: 'running', message: '' });
                 const draft = q.draft && q.draft.ideaId === item.ideaId ? q.draft : newDraft(engine, item.title, item.brief, q.minutes, item.ideaId);
                 try {
-                    const d = await runScriptPipeline(draft, engine, ai, {
-                        onUpdate: (x) => update({ draft: x }),
-                        onStage: (_, msg) => { setProgress(msg); setItem(item.ideaId, { message: msg }); },
-                        shouldStop: () => stopRef.current,
-                    });
+                    // AI overload (503) or short rate limits (429) usually clear within a minute: wait and retry twice before giving up.
+                    let d: ScriptDraft | null = null;
+                    for (let attempt = 0; ; attempt++) {
+                        try {
+                            d = await runScriptPipeline(q.draft && q.draft.ideaId === item.ideaId ? q.draft : draft, engine, ai, {
+                                onUpdate: (x) => update({ draft: x }),
+                                onStage: (_, msg) => { setProgress(msg); setItem(item.ideaId, { message: msg }); },
+                                shouldStop: () => stopRef.current,
+                            });
+                            break;
+                        } catch (err: any) {
+                            if (err instanceof StopError || attempt >= 2 || !/503|UNAVAILABLE|overload|high demand|429|RESOURCE_EXHAUSTED|rate/i.test(String(err?.message || err))) throw err;
+                            const wait = attempt === 0 ? 45 : 90;
+                            for (let s = wait; s > 0; s--) {
+                                if (stopRef.current) throw new StopError();
+                                const m = `AI đang quá tải/hết lượt tạm thời, tự thử lại sau ${s}s (lần ${attempt + 1}/2)…`;
+                                setProgress(m); setItem(item.ideaId, { message: m });
+                                await new Promise(r => setTimeout(r, 1000));
+                            }
+                        }
+                    }
+                    if (!d) throw new Error('Không tạo được kịch bản.');
                     const id = await onSaveProjectDirect(draftToProject(d, engine.language));
                     if (!id) throw new Error('Không lưu được dự án.');
                     await onIdeaDone(q.channelId, item.ideaId);
@@ -178,6 +206,8 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
                         <div className="flex gap-2">
                             {running && <button onClick={() => { stopRef.current = true; }} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500 text-red-500 text-sm"><Square size={13} /> Dừng sau bước hiện tại</button>}
                             {!running && unfinished && <button onClick={() => start(true)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-semibold"><Play size={13} /> Chạy tiếp</button>}
+                            {!running && queue.items.some(i => i.status === 'error') && <button onClick={() => rerun('errors')} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-semibold"><RotateCcw size={13} /> Chạy lại {queue.items.filter(i => i.status === 'error').length} kịch bản lỗi</button>}
+                            {!running && <button onClick={() => rerun('all')} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold"><RotateCcw size={13} /> Chạy lại toàn bộ</button>}
                             {!running && <button onClick={() => setQueue(null)} className="px-3 py-1.5 rounded-lg text-sm hover:bg-gray-200 dark:hover:bg-gray-700">Xóa hàng đợi</button>}
                         </div>
                     </div>
@@ -185,10 +215,11 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
                     {queue.items.map(i => (
                         <div key={i.ideaId} className="flex items-start gap-3 py-1.5 text-sm">
                             {icon(i.status)}
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                                 <div className="font-medium">{i.title}</div>
                                 {i.message && <div className={`text-xs ${i.status === 'error' ? 'text-red-500' : 'text-gray-500'}`}>{i.message}{i.words ? ` · ${i.words.toLocaleString('vi-VN')} chữ (~${Math.round(i.words / WORDS_PER_MINUTE)} phút)` : ''}</div>}
                             </div>
+                            {!running && i.status === 'error' && <button onClick={() => rerun(i.ideaId)} className="shrink-0 flex items-center gap-1 px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-xs"><RotateCcw size={12} /> Chạy lại</button>}
                         </div>
                     ))}
                     {progress && <p className="text-xs text-gray-500 flex items-center gap-1"><Loader size={12} className="animate-spin" /> {progress}</p>}
