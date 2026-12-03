@@ -45,6 +45,8 @@ import { Loader } from 'lucide-react';
 
 // FIX: Helper function was destroying Date and Firestore objects.
 // Updated to preserve instances of classes (like Date, FieldValue).
+const stableJson = (v: any): string => Array.isArray(v) ? `[${v.map(stableJson).join(',')}]`
+    : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}` : JSON.stringify(v ?? null);
 const cleanUndefined = (obj: any): any => {
     if (obj === null || typeof obj !== 'object') {
         return obj;
@@ -756,6 +758,19 @@ const App: React.FC = () => {
         await db.collection('users').doc(channel.ownerId).collection('channels').doc(channelId).update({ log: cleanUndefined(log) });
     };
 
+    // Channel profiles live in the owner's private kits; keep a copy on the channel so people it is shared with can read it.
+    useEffect(() => {
+        if (!user?.uid) return;
+        nicheData.kits.forEach(k => {
+            const ch = k.createdChannelId ? myChannels.find(c => c.id === k.createdChannelId) : undefined;
+            if (!ch || ch.ownerId !== user.uid) return;
+            const copy = cleanUndefined(k);
+            if (stableJson(ch.profileKit || null) === stableJson(copy)) return;   // Firestore returns map keys in its own order
+            db.collection('users').doc(user.uid).collection('channels').doc(ch.id).update({ profileKit: copy })
+                .catch(e => console.warn('Could not share channel profile', ch.id, e));
+        });
+    }, [user?.uid, nicheData.kits, myChannels]);
+
     const handleWriteScriptFromIdea = (channelId: string, idea: Idea) => {
         setScriptRequest({ channelId, title: idea.title, brief: idea.content || '', ideaId: idea.id });
         setActiveView('automation');
@@ -1050,7 +1065,7 @@ const App: React.FC = () => {
             {/* Modals */}
             {channelHub && channels.find(c => c.id === channelHub.channelId) && (() => {
                 const ch = channels.find(c => c.id === channelHub.channelId)!;
-                const kit = nicheData.kits.find(k => k.createdChannelId === ch.id) || null;
+                const kit = nicheData.kits.find(k => k.createdChannelId === ch.id) || ch.profileKit || null;
                 return (
                     <ChannelHubModal channel={ch} kit={kit} initialTab={channelHub.tab} canEdit={ch.ownerId === user?.uid}
                         onClose={() => setChannelHub(null)} onSaveLog={(log) => handleSaveChannelLog(ch.id, log)}

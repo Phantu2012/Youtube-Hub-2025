@@ -192,7 +192,8 @@ export interface Channel {
     roles?: Role[];
     rolePermissions?: Record<string, string[]>; // roleId -> permissions (mirror of roles, read by Firestore rules)
     log?: ChannelLog;
-    voiceProfile?: import('./services/tts/voices').VoiceProfile;   // fixed narration voice of the channel
+    voiceProfile?: import('./services/tts/voices').VoiceProfile;
+    profileKit?: import('./services/channelKitService').ChannelKit;   // copy of the owner's channel profile so shared members can see it   // fixed narration voice of the channel
 }
 
 export interface Project {
