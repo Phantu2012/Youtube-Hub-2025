@@ -58,6 +58,15 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
         // Chosen model first, then current fallbacks; for each model every Gemini key in rotation.
         let lastErr: any = null;
         const chain = geminiChain(model);
+        // Google's "high demand" (503) spells usually pass within a minute: when every model is overloaded,
+        // wait and go round the whole chain again (twice) before giving up.
+        for (let round = 0; round < 3; round++) {
+        if (round > 0) {
+            const wait = round === 1 ? 20 : 45;
+            console.info(`[AI] Gemini đang quá tải, tự thử lại sau ${wait}s (lần ${round}/2)…`);
+            await new Promise(r => setTimeout(r, wait * 1000));
+            chain.forEach(m => geminiSick.delete(m));
+        }
         const now = Date.now();
         const healthy = chain.filter(m => !(geminiSick.get(m)! > now));
         for (const m of healthy.length ? healthy : chain) {
@@ -85,6 +94,8 @@ export const callAI = async (provider: AIProvider, model: string, apiKey: string
                 }
                 if (nextModel) break;
             }
+        }
+        if (classifyGeminiError(String(lastErr?.message || lastErr)) !== 'overload') break;
         }
         throw lastErr;
     }
