@@ -132,7 +132,14 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
 
     const build = async () => {
         const mine = channels.find(c => c.id === myId);
-        if (!scan || !mine) return;
+        if (!scan) { showToast('Chọn kênh đối thủ và bấm quét trước.', 'error'); return; }
+        if (!mine) {
+            showToast(myChannels.length
+                ? 'Chọn "Kênh của anh" ở bước 1 trước khi giải mã.'
+                : 'Tài khoản này chưa có kênh nào được quyền quản lý. Chủ kênh cần chia sẻ kênh và bật quyền "Quản lý cài đặt kênh" cho tài khoản này.', 'error');
+            return;
+        }
+        if (!ready) { showToast('Mỗi video đã chọn cần có lời thoại (ít nhất 100 chữ). Dán phụ đề vào ô của từng video.', 'error'); return; }
         try {
             const vids: CompetitorVideo[] = videos.map(v => ({ ...v, transcript: tx[v.id].text, transcriptSource: (tx[v.id].source as any) || 'manual' }));
             setBusy('AI đang giải mã cách đối thủ viết (1–2 phút)…');
@@ -255,7 +262,9 @@ const EngineBuilder: React.FC<Props & { onDone: (e: ScriptEngine) => void; onCan
                             <input type="number" min={5} max={90} value={minutes} onChange={e => setMinutes(+e.target.value || 25)} className={`${inputCls} w-32`} /></label>
                         <span className="text-xs text-gray-500 pb-2">≈ {(minutes * WORDS_PER_MINUTE).toLocaleString('vi-VN')} chữ ({WORDS_PER_MINUTE} chữ/phút). Đối thủ trung bình {Math.round(videos.reduce((a, v) => a + v.durationSec, 0) / Math.max(1, videos.length) / 60)} phút.</span>
                     </div>
-                    <button onClick={build} disabled={!!busy || !ready} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white font-semibold text-sm disabled:opacity-60">
+                    {!myChannels.length && <p className="text-sm text-yellow-700 dark:text-yellow-300">Tài khoản này chưa có kênh nào được quyền quản lý, nên chưa tạo được bộ máy. Chủ kênh cần chia sẻ kênh và bật quyền "Quản lý cài đặt kênh".</p>}
+                    {myChannels.length > 0 && !ready && <p className="text-sm text-yellow-700 dark:text-yellow-300">Còn {videos.filter(v => countWords(tx[v.id]?.text || '') <= 100).length} video chưa có lời thoại (cần ít nhất 100 chữ mỗi video).</p>}
+                    <button onClick={build} disabled={!!busy} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white font-semibold text-sm disabled:opacity-60">
                         {busy && scan ? <Loader size={15} className="animate-spin" /> : <Cpu size={15} />} Giải mã & tạo Prompt chuẩn
                     </button>
                     {!ready && <p className="text-xs text-gray-500">Cần đủ lời thoại của các video đã chọn.</p>}
