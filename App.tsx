@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { auth, db, googleProvider, firebase } from './firebase';
 import { getProfiles, syncMyProfile } from './services/publicProfiles';
-import { loadApiKeys, saveApiKeys } from './utils/keyStore';
+import { loadApiKeys, loadApiKeysAsync, saveApiKeys } from './utils/keyStore';
 import { runYoutubeRetention } from './services/youtubeRetention';
 import { User, Channel, Project, ApiKeys, AIProvider, AIModel, ToastMessage, AutomationStep, Idea, IdeaStatus, Dream100Video, Dream100VideoStatus, Role, ProjectStatus } from './types';
 import { NicheHunter } from './components/niche/NicheHunter';
@@ -201,7 +201,16 @@ const App: React.FC = () => {
     }, [user?.uid, user?.status]);
 
     // Each account has its own API keys on this browser
-    useEffect(() => { if (user?.uid) setApiKeys(loadApiKeys(user.uid)); }, [user?.uid]);
+    useEffect(() => {
+        if (!user?.uid) return;
+        let live = true;
+        setApiKeys(loadApiKeys(user.uid));
+        loadApiKeysAsync(user.uid).then(k => { if (live) setApiKeys(k); });
+        return () => { live = false; };
+    }, [user?.uid]);
+    const persistKeys = (k: ApiKeys) => {
+        saveApiKeys(user?.uid, k).then(ok => { if (!ok) showToast('Trình duyệt không cho lưu API key (bộ nhớ đầy hoặc đang ở chế độ ẩn danh/chặn lưu trữ).', 'error'); });
+    };
 
     // Fetch Global Automation Steps
     useEffect(() => {
@@ -417,7 +426,7 @@ const App: React.FC = () => {
         setSelectedProvider(newSettings.selectedProvider);
         setSelectedModel(newSettings.selectedModel);
         
-        saveApiKeys(user?.uid, newSettings.apiKeys);
+        persistKeys(newSettings.apiKeys);
         localStorage.setItem('ai-provider', newSettings.selectedProvider);
         localStorage.setItem('ai-model', newSettings.selectedModel);
         
@@ -1057,7 +1066,7 @@ const App: React.FC = () => {
                 selectedModel={selectedModel}
                 currentChannels={channels}
                 onSave={handleSaveSettings}
-                onKeysChange={(k) => { setApiKeys(k); saveApiKeys(user?.uid, k); }}
+                onKeysChange={(k) => { setApiKeys(k); persistKeys(k); }}
                 onAddChannel={handleAddChannel}
                 onUpdateChannel={handleUpdateChannel}
                 onDeleteChannel={handleDeleteChannel}
