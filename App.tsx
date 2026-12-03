@@ -1057,7 +1057,7 @@ const App: React.FC = () => {
                         onOpenNiche={() => { setChannelHub(null); setActiveView('niche'); }} showToast={showToast} />
                 );
             })()}
-            <SettingsModal
+            {isSettingsOpen && <SettingsModal
                 isOpen={isSettingsOpen}
                 onClose={() => setIsSettingsOpen(false)}
                 user={user}
@@ -1073,7 +1073,7 @@ const App: React.FC = () => {
                 onShareChannel={(c) => setShareChannel(c)}
                 showToast={showToast}
                 onUpdateChannelRoles={handleUpdateChannelRoles}
-            />
+            />}
 
             {isProjectModalOpen && (
                 <ProjectModal

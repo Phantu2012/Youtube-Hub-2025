@@ -41,7 +41,12 @@ const MultiKeyInput: React.FC<{ value: string; onChange: (v: string) => void; la
     const [rows, setRows] = useState<string[]>(() => { const k = splitGeminiKeys(value); return k.length ? k : ['']; });
     const [show, setShow] = useState(false);
     const [status, setStatus] = useState<Record<number, 'ok' | 'bad' | 'checking'>>({});
-    const update = (next: string[]) => { setRows(next); onChange(next.map(x => x.trim()).filter(Boolean).join('\n')); };
+    const joined = (r: string[]) => r.map(x => x.trim()).filter(Boolean).join('\n');
+    // Follow the saved value when it arrives or changes from outside (keys load after the form is drawn).
+    useEffect(() => {
+        if ((value || '') !== joined(rows)) { const k = splitGeminiKeys(value || ''); setRows(k.length ? k : ['']); }
+    }, [value]);
+    const update = (next: string[]) => { setRows(next); onChange(joined(next)); };
     const checkAll = async () => {
         await Promise.all(rows.map(async (k, i) => {
             if (!k.trim()) return;
