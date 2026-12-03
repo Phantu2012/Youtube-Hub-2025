@@ -11,7 +11,7 @@ export type TaskStatus = 'todo' | 'doing' | 'review' | 'done';
 export type Recurrence = { type: 'none' | 'daily' | 'weekly' | 'monthly'; weekdays?: number[] };   // weekdays: 0=CN … 6=T7
 
 export interface TaskProgress { status: TaskStatus; note?: string; updatedAt: string }
-export interface TaskLog { by: string; byName: string; at: string; text: string }
+export interface TaskLog { by: string; byName: string; at: string; text: string; kind?: 'comment' | 'event' }
 
 export interface Task {
     id: string;
@@ -126,7 +126,7 @@ export const createTask = async (me: User, input: TaskInput, seriesId?: string):
         assigneeNames: Object.fromEntries(input.assignees.map(a => [a.uid, a.name])),
         progress: Object.fromEntries(input.assignees.map(a => [a.uid, { status: 'todo', updatedAt: nowIso() }])),
         dueAt: input.dueAt, note: input.note.trim(), recurrence: input.recurrence,
-        log: [{ by: me.uid, byName: me.name || me.email, at: nowIso(), text: `Giao việc cho ${input.assignees.map(a => a.name).join(', ')}` }],
+        log: [{ by: me.uid, byName: me.name || me.email, at: nowIso(), text: `Giao việc cho ${input.assignees.map(a => a.name).join(', ')}`, kind: 'event' }],
         createdAt: nowIso(), updatedAt: nowIso(), seriesId: seriesId || ref.id,
     };
     await ref.set(clean(t));
@@ -140,7 +140,7 @@ export const updateTask = async (me: User, t: Task, input: TaskInput) => {
         title: input.title.trim(), channelId: input.channelId, channelName: input.channelName,
         assigneeIds: input.assignees.map(a => a.uid), assigneeNames: Object.fromEntries(input.assignees.map(a => [a.uid, a.name])),
         progress, dueAt: input.dueAt, note: input.note.trim(), recurrence: input.recurrence, updatedAt: nowIso(),
-        log: [...(t.log || []), { by: me.uid, byName: me.name || me.email, at: nowIso(), text: 'Sửa công việc' }],
+        log: [...(t.log || []), { by: me.uid, byName: me.name || me.email, at: nowIso(), text: 'Sửa công việc', kind: 'event' }],
     }));
 };
 
@@ -150,12 +150,12 @@ export const setMyProgress = async (me: User, t: Task, status: TaskStatus, note?
     await col().doc(t.id).update({
         [`progress.${me.uid}`]: p,
         updatedAt: nowIso(),
-        log: [...(t.log || []), { by: me.uid, byName: me.name || me.email, at: nowIso(), text: `${STATUS_LABEL[status]}${note ? `: ${note}` : ''}` }],
+        log: [...(t.log || []), { by: me.uid, byName: me.name || me.email, at: nowIso(), text: `${STATUS_LABEL[status]}${note ? `: ${note}` : ''}`, kind: 'event' }],
     });
 };
 
 export const addComment = async (me: User, t: Task, text: string) => {
-    await col().doc(t.id).update({ updatedAt: nowIso(), log: [...(t.log || []), { by: me.uid, byName: me.name || me.email, at: nowIso(), text }] });
+    await col().doc(t.id).update({ updatedAt: nowIso(), log: [...(t.log || []), { by: me.uid, byName: me.name || me.email, at: nowIso(), text, kind: 'comment' }] });
 };
 
 /** Assigner approves (done) or sends back (doing) one PIC's part. Completing the last part of a repeating task creates the next round. */
@@ -163,7 +163,7 @@ export const reviewPart = async (me: User, t: Task, uid: string, approve: boolea
     const status: TaskStatus = approve ? 'done' : 'doing';
     const progress = { ...t.progress, [uid]: { ...(t.progress?.[uid] || {}), status, updatedAt: nowIso() } as TaskProgress };
     const name = t.assigneeNames?.[uid] || '';
-    const log = [...(t.log || []), { by: me.uid, byName: me.name || me.email, at: nowIso(), text: approve ? `Duyệt xong phần của ${name}` : `Trả lại ${name}${comment ? `: ${comment}` : ''}` }];
+    const log = [...(t.log || []), { by: me.uid, byName: me.name || me.email, at: nowIso(), text: approve ? `Duyệt xong phần của ${name}` : `Trả lại ${name}${comment ? `: ${comment}` : ''}`, kind: 'event' as const }];
     const allDone = t.assigneeIds.every(id => progress[id]?.status === 'done');
     let nextId: string | null = null;
     if (allDone && t.recurrence?.type !== 'none' && !t.nextTaskId) {
@@ -183,3 +183,7 @@ export const reviewPart = async (me: User, t: Task, uid: string, approve: boolea
 };
 
 export const deleteTask = (t: Task) => col().doc(t.id).delete();
+
+/** Old entries have no kind: status changes and approvals are recognised by their wording. */
+export const isEvent = (l: TaskLog) => l.kind ? l.kind === 'event'
+    : /^(Giao việc cho|Sửa công việc|Duyệt xong phần|Trả lại |Chưa làm|Đang làm|Chờ duyệt|Xong)(:|$|\s)/.test((l.text || '').normalize('NFC'));

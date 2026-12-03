@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardList, Plus, X, Loader, Repeat, Clock, CheckCircle2, RotateCcw, Trash2, Pencil, Send, AlertTriangle, Users } from 'lucide-react';
 import { Channel, User } from '../../types';
-import { PublicProfile } from '../../services/publicProfiles';
+import { PublicProfile, getProfiles } from '../../services/publicProfiles';
 import {
     Recurrence, STATUS_LABEL, Task, TaskInput, TaskStatus, WEEKDAYS, addComment, candidatePeople, createTask, deleteTask,
-    dueState, myStatus, overallStatus, recurrenceLabel, reviewPart, setMyProgress, updateTask,
+    dueState, isEvent, myStatus, overallStatus, recurrenceLabel, reviewPart, setMyProgress, updateTask,
 } from '../../services/tasksService';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
@@ -126,6 +126,79 @@ const TaskForm: React.FC<{ user: User; channels: Channel[]; editing?: Task; onCl
     );
 };
 
+// ---------------- chat (Zalo-style) ----------------
+
+const COLORS = ['bg-rose-500', 'bg-orange-500', 'bg-amber-500', 'bg-emerald-500', 'bg-teal-500', 'bg-sky-500', 'bg-indigo-500', 'bg-fuchsia-500'];
+const TEXT_COLORS = ['text-rose-600', 'text-orange-600', 'text-amber-600', 'text-emerald-600', 'text-teal-600', 'text-sky-600', 'text-indigo-600', 'text-fuchsia-600'];
+const hashOf = (id: string) => [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length;
+const colorOf = (id: string) => COLORS[hashOf(id)];
+const textColorOf = (id: string) => TEXT_COLORS[hashOf(id)];
+const initials = (n: string) => n.trim().split(/\s+/).slice(-2).map(w => w[0]?.toUpperCase() || '').join('') || '?';
+const timeOnly = (iso: string) => new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+const dayLabel = (iso: string) => {
+    const d = new Date(iso), today = new Date(); const y = new Date(); y.setDate(y.getDate() - 1);
+    if (d.toDateString() === today.toDateString()) return 'Hôm nay';
+    if (d.toDateString() === y.toDateString()) return 'Hôm qua';
+    return d.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+};
+
+const Avatar: React.FC<{ id: string; name: string; src?: string; size?: number }> = ({ id, name, src, size = 32 }) => {
+    const [bad, setBad] = useState(false);
+    return src && !bad
+        ? <img src={src} alt={name} referrerPolicy="no-referrer" onError={() => setBad(true)} className="rounded-full object-cover shrink-0" style={{ width: size, height: size }} />
+        : <div className={`rounded-full shrink-0 flex items-center justify-center text-white text-xs font-bold ${colorOf(id)}`} style={{ width: size, height: size }}>{initials(name)}</div>;
+};
+
+export const TaskChat: React.FC<{ user: User; task: Task }> = ({ user, task: t }) => {
+    const [people, setPeople] = useState<Record<string, PublicProfile>>({});
+    const box = useRef<HTMLDivElement>(null);
+    const log = t.log || [];
+    const ids = useMemo(() => [...new Set(log.map(l => l.by))].sort().join(','), [log]);
+    useEffect(() => {
+        const list = ids ? ids.split(',') : [];
+        if (!list.length) return;
+        getProfiles(list).then(ps => setPeople(Object.fromEntries(ps.map(p => [p.uid, p])))).catch(() => { /* names from the log are enough */ });
+    }, [ids]);
+    useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight }); }, [log.length]);
+    const nameOf = (id: string, fallback: string) => {
+        const n = people[id]?.name || (id === user.uid ? user.name : '') || fallback;
+        return !n || n === 'User' ? (people[id]?.email || t.assigneeNames?.[id] || fallback || 'Người dùng') : n;
+    };
+
+    return (
+        <div ref={box} className="max-h-[22rem] overflow-y-auto rounded-xl bg-[#e2e9f1] dark:bg-gray-900 p-3 space-y-1">
+            {log.length === 0 && <p className="text-center text-xs text-gray-500 py-6">Chưa có tin nhắn.</p>}
+            {log.map((l, i) => {
+                const prev = log[i - 1], next = log[i + 1];
+                const newDay = !prev || new Date(prev.at).toDateString() !== new Date(l.at).toDateString();
+                const dayChip = newDay && <div className="flex justify-center py-2"><span className="text-[11px] px-3 py-0.5 rounded-full bg-black/10 dark:bg-white/10 text-gray-600 dark:text-gray-300">{dayLabel(l.at)}</span></div>;
+                const name = nameOf(l.by, l.byName);
+                if (isEvent(l)) return (
+                    <React.Fragment key={i}>{dayChip}
+                        <div className="flex justify-center py-1"><span className="text-xs text-center px-3 py-1 rounded-full bg-white/70 dark:bg-gray-800 text-gray-600 dark:text-gray-300 max-w-[85%]"><b>{name}</b> · {l.text} · {timeOnly(l.at)}</span></div>
+                    </React.Fragment>
+                );
+                const mine = l.by === user.uid;
+                const sameAsPrev = !newDay && prev && prev.by === l.by && !isEvent(prev) && (new Date(l.at).getTime() - new Date(prev.at).getTime() < 5 * 60000);
+                const lastOfGroup = !next || next.by !== l.by || isEvent(next) || new Date(next.at).toDateString() !== new Date(l.at).toDateString() || (new Date(next.at).getTime() - new Date(l.at).getTime() >= 5 * 60000);
+                return (
+                    <React.Fragment key={i}>{dayChip}
+                        <div className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'} ${sameAsPrev ? 'mt-0.5' : 'mt-2'}`}>
+                            {!mine && (lastOfGroup ? <Avatar id={l.by} name={name} src={people[l.by]?.avatar} /> : <div className="w-8 shrink-0" />)}
+                            <div className={`max-w-[75%] px-3 py-2 rounded-2xl shadow-sm text-sm whitespace-pre-wrap break-words ${mine ? 'bg-[#e5efff] dark:bg-blue-900/60 text-gray-900 dark:text-gray-50 rounded-br-md' : 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-bl-md'}`}>
+                                {!mine && !sameAsPrev && <div className={`text-xs font-semibold mb-0.5 ${textColorOf(l.by)}`}>{name}</div>}
+                                {l.text}
+                                {lastOfGroup && <div className="text-[10px] text-gray-500 mt-1 text-right">{timeOnly(l.at)}</div>}
+                            </div>
+                            {mine && (lastOfGroup ? <Avatar id={l.by} name={name} src={people[l.by]?.avatar || user.avatar} /> : <div className="w-8 shrink-0" />)}
+                        </div>
+                    </React.Fragment>
+                );
+            })}
+        </div>
+    );
+};
+
 // ---------------- detail ----------------
 
 const TaskDetail: React.FC<{ user: User; task: Task; onClose: () => void; onEdit: () => void; showToast: Toast }> = ({ user, task: t, onClose, onEdit, showToast }) => {
@@ -194,16 +267,12 @@ const TaskDetail: React.FC<{ user: User; task: Task; onClose: () => void; onEdit
                 )}
 
                 <div className="space-y-2">
-                    <h4 className="font-semibold text-sm">Trao đổi & lịch sử</h4>
-                    <div className="max-h-56 overflow-y-auto space-y-1.5 text-sm">
-                        {[...(t.log || [])].reverse().map((l, i) => (
-                            <div key={i}><span className="font-semibold">{l.byName}</span> <span className="text-xs text-gray-500">{fmtDue(l.at)}</span><div className="whitespace-pre-wrap">{l.text}</div></div>
-                        ))}
-                    </div>
+                    <h4 className="font-semibold text-sm">Trao đổi</h4>
+                    <TaskChat user={user} task={t} />
                     {(isCreator || isPic) && (
                         <div className="flex gap-2">
-                            <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && text.trim()) run('c', () => addComment(user, t, text.trim())).then(() => setText('')); }} placeholder="Nhắn trao đổi…" className={inputCls} />
-                            <button onClick={() => text.trim() && run('c', () => addComment(user, t, text.trim())).then(() => setText(''))} disabled={!!busy || !text.trim()} className="px-3 rounded-lg border border-gray-300 dark:border-gray-600 disabled:opacity-50"><Send size={15} /></button>
+                            <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && text.trim()) run('c', () => addComment(user, t, text.trim())).then(() => setText('')); }} placeholder="Nhắn tin…" className={`${inputCls} rounded-full px-4`} />
+                            <button onClick={() => text.trim() && run('c', () => addComment(user, t, text.trim())).then(() => setText(''))} disabled={!!busy || !text.trim()} className="w-10 h-10 shrink-0 flex items-center justify-center rounded-full bg-primary text-white disabled:opacity-40"><Send size={16} /></button>
                         </div>
                     )}
                 </div>
