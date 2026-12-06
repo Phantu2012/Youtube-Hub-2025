@@ -1,0 +1,11 @@
+node_modules/
+.env
+service-account*.json
+youtube-tokens/
+work/
+inbox/
+kit/audio/sfx/
+kit/audio/music/
+kit/projects/*
+!kit/projects/.gitkeep
+kit/build/

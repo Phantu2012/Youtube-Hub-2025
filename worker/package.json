@@ -1,0 +1,21 @@
+{
+  "name": "youtube-hub-video-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Xưởng Video: tự động dựng video từ voice + phụ đề bằng Claude, báo tiến độ về Youtube Hub",
+  "scripts": {
+    "start": "node src/index.mjs",
+    "setup": "node src/setup.mjs",
+    "doctor": "node src/setup.mjs --check",
+    "auth-youtube": "node src/auth-youtube.mjs",
+    "once": "node src/index.mjs --once"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.60.0",
+    "chokidar": "^4.0.3",
+    "dotenv": "^16.4.7",
+    "firebase-admin": "^13.4.0"
+  }
+}

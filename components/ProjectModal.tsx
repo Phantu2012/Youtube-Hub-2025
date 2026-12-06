@@ -5,10 +5,11 @@ import { canSee } from '../utils/permissions';
 import { getStatusOptions, PROJECT_TASKS } from '../constants';
 import { fetchVideoStats } from '../services/youtubeService';
 import { StatsChart } from './StatsChart';
-import { X, Save, Trash2, Tag, Loader, Youtube, BarChart2, MessageSquare, ThumbsUp, Eye, FileText, Wand2, Image as ImageIcon, Calendar, Settings, UploadCloud, Sparkles, Mic, List, Clock, RotateCcw, Repeat, Info as InfoIcon, Code, Sheet, Copy, Move, Cloud, Laptop, Check } from 'lucide-react';
+import { X, Save, Trash2, Tag, Loader, Youtube, BarChart2, MessageSquare, ThumbsUp, Eye, FileText, Wand2, Image as ImageIcon, Calendar, Settings, UploadCloud, Sparkles, Mic, List, Clock, RotateCcw, Repeat, Info as InfoIcon, Code, Sheet, Copy, Move, Cloud, Laptop, Check, Clapperboard } from 'lucide-react';
 import { GoogleGenAI } from "@google/genai";
 import { nextGeminiKey } from '../services/geminiKeys';
 import { VoiceStudio } from './voice/VoiceStudio';
+import { createJobFromProject } from '../services/videoFactory';
 import { detectLanguage } from '../services/langDetect';
 import { clock } from '../services/tts/subtitles';
 import { useTranslation } from '../hooks/useTranslation';
@@ -74,6 +75,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
     const [activeTab, setActiveTab] = useState<ModalTab>('content');
     
     const [voiceOpen, setVoiceOpen] = useState(false);
+    const [sendingFactory, setSendingFactory] = useState(false);
     const [formData, setFormData] = useState<Project>(() => {
         const initialData = {
             id: `local_${Date.now()}`,
@@ -874,6 +876,14 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ project, projects, c
                                     <div className="flex items-center gap-2">
                                         {formData.voice?.audioUrl && <span className="text-xs text-green-600">Đã có giọng đọc {clock(formData.voice.durationSec)}</span>}
                                         <button type="button" onClick={() => setVoiceOpen(true)} disabled={!(formData.voiceoverScript || '').trim()} title="Chuyển lời thoại thành giọng đọc MP3 kèm phụ đề" className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-white text-xs font-semibold disabled:opacity-40"><Mic size={13} /> Tạo giọng đọc</button>
+                                        {formData.voice?.audioUrl && formData.voice?.srtUrl && !formData.id.startsWith('local_') && currentUser && channels.find(c => c.id === formData.channelId)?.ownerId === currentUser.uid && (
+                                            <button type="button" disabled={sendingFactory} title="Gửi giọng đọc + phụ đề sang Xưởng Video: Claude phân cảnh, dựng bản đồ / Countryball / ảnh AI và render, rồi chờ anh duyệt" onClick={async () => {
+                                                setSendingFactory(true);
+                                                try { await createJobFromProject(currentUser, formData, channels.find(c => c.id === formData.channelId), { aiImages: true, aiImageRatio: 0.2, captions: true }); showToast('Đã gửi sang Xưởng Video — theo dõi ở mục Xưởng Video.', 'success'); }
+                                                catch (e: any) { showToast(String(e?.message || e), 'error'); }
+                                                finally { setSendingFactory(false); }
+                                            }} className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-gray-800 dark:bg-gray-200 text-white dark:text-gray-900 text-xs font-semibold disabled:opacity-40"><Clapperboard size={13} /> Dựng video tự động</button>
+                                        )}
                                     </div>
                                 </div>
                                 <textarea id="voiceoverScript" name="voiceoverScript" value={formData.voiceoverScript} onChange={handleInputChange} disabled={!hasPermission('edit_voiceover_script')} placeholder={t('projectModal.voiceoverScriptPlaceholder')} rows={12} className="w-full p-2 bg-light-bg dark:bg-dark-bg border border-gray-300 dark:border-gray-600 rounded-md pr-10" />

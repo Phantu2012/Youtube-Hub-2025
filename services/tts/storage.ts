@@ -33,6 +33,11 @@ service firebase.storage {
       ) && (request.resource == null || (request.resource.size < 200 * 1024 * 1024
             && request.resource.contentType.matches('audio/.*|application/x-subrip|application/json')));
     }
+    // Xưởng Video: bản xem trước / thumbnail do worker tải lên (chỉ worker ghi), chủ tài khoản xem
+    match /video_jobs/{ownerId}/{rest=**} {
+      allow read: if isActive() && request.auth.uid == ownerId;
+      allow write: if false;
+    }
   }
 }`;
 
