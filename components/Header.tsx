@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard, BarChart3, Radar, BookOpen, ClipboardList } from 'lucide-react';
+import { Sun, Moon, Youtube, Settings, LogOut, Globe, ChevronDown, Calendar, Shield, Edit3, Bot, LayoutDashboard, BarChart3, Radar, BookOpen, ClipboardList, Clapperboard } from 'lucide-react';
 import { User } from '../types';
 import { useTranslation } from '../hooks/useTranslation';
 
@@ -10,11 +10,12 @@ interface HeaderProps {
     toggleTheme: () => void;
     onOpenSettings: () => void;
     onLogout: () => void;
-    activeView: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'tasks' | 'admin';
-    setActiveView: (view: 'projects' | 'channels' | 'niche' | 'automation' | 'calendar' | 'guides' | 'tasks' | 'admin') => void;
+    activeView: 'projects' | 'channels' | 'niche' | 'automation' | 'factory' | 'calendar' | 'guides' | 'tasks' | 'admin';
+    setActiveView: (view: 'projects' | 'channels' | 'niche' | 'automation' | 'factory' | 'calendar' | 'guides' | 'tasks' | 'admin') => void;
     nicheAlerts?: number;
     guideAlerts?: number;
     taskAlerts?: number;
+    factoryAlerts?: number;
 }
 
 const NavButton: React.FC<{
@@ -38,7 +39,7 @@ const NavButton: React.FC<{
     </button>
 );
 
-export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpenSettings, onLogout, activeView, setActiveView, nicheAlerts, guideAlerts, taskAlerts }) => {
+export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpenSettings, onLogout, activeView, setActiveView, nicheAlerts, guideAlerts, taskAlerts, factoryAlerts }) => {
     const { t, language, setLanguage } = useTranslation();
     const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
     const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
@@ -101,6 +102,13 @@ export const Header: React.FC<HeaderProps> = ({ user, theme, toggleTheme, onOpen
                         icon={<Bot size={18}/>}
                         isActive={activeView === 'automation'}
                         onClick={() => setActiveView('automation')}
+                    />
+                    <NavButton
+                        label="Xưởng Video"
+                        icon={<Clapperboard size={18}/>}
+                        isActive={activeView === 'factory'}
+                        onClick={() => setActiveView('factory')}
+                        badge={factoryAlerts}
                     />
                     <NavButton
                         label={t('header.calendar')}

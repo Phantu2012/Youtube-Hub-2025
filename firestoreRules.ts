@@ -204,6 +204,24 @@ service cloud.firestore {
       allow get: if isActive() && isMemberOf(resource.data);
     }
 
+    // ===== Xưởng Video =====
+    // Job dựng video tự động: chủ tài khoản tạo / duyệt / từ chối / huỷ / dựng lại.
+    // Worker (VPS) ghi tiến độ bằng Firebase Admin nên không đi qua các quy tắc này.
+    match /users/{ownerId}/video_jobs/{jobId} {
+      allow read, delete: if isActive() && request.auth.uid == ownerId;
+      allow create: if isActive() && request.auth.uid == ownerId
+        && request.resource.data.get('status', '') == 'queued';
+      allow update: if isActive() && request.auth.uid == ownerId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'publish', 'approvedBy', 'approvedAt',
+             'rejectReason', 'restartFrom', 'cancelRequested', 'error', 'progress', 'message', 'updatedAt', 'log'])
+        && (request.resource.data.status == resource.data.status
+            || request.resource.data.status in ['queued', 'approved', 'rejected', 'canceled']);
+    }
+    // Trạng thái các máy worker (chỉ worker ghi)
+    match /users/{ownerId}/video_workers/{workerId} {
+      allow read: if isActive() && request.auth.uid == ownerId;
+    }
+
     // ===== Projects =====
     match /users/{ownerId}/projects/{projectId} {
       function isOwner() { return request.auth.uid == ownerId; }
