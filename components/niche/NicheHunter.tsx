@@ -562,11 +562,17 @@ export const NicheHunter: React.FC<Props> = (props) => {
                     )}
                     <KitTab data={data} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel} showToast={showToast}
                         openId={openKitId} setOpenId={setOpenKitId} onUpdateInHub={props.onUpdateChannelFromKit}
-                        onCreateInHub={async (kit, idx) => {
+                        onCreateInHub={async (kit, idx, asAnother) => {
+                            const name = kit.names[idx]?.name || '';
+                            const norm = (x: string) => x.trim().toLowerCase();
+                            if (asAnother && channels.some(c => norm(c.name) === norm(name))
+                                && !window.confirm(`Trong Hub đã có kênh tên "${name}". Vẫn tạo thêm một kênh cùng tên?`)) return null;
                             const id = await props.onCreateChannelFromKit(kit, idx);
-                            if (id && launch && !launch.channelId) {
-                                await data.saveLaunch({ ...launch, channelId: id, kitId: kit.id, name: kit.names[idx]?.name || launch.name });
-                                showToast('Đã gắn kênh mới vào dự án. Bước tiếp: tạo Bộ máy kịch bản.', 'info');
+                            if (id && launch && (asAnother || !launch.channelId)) {
+                                // A new channel starts its own steps: no engine, ideas or scripts yet
+                                const { engineId, ideasAdded, scriptsDone, ...rest } = launch;
+                                await data.saveLaunch({ ...rest, channelId: id, kitId: kit.id, name: name || launch.name, ...(asAnother ? {} : { engineId, ideasAdded, scriptsDone }) } as any);
+                                showToast(asAnother ? 'Dự án đã chuyển sang kênh mới. Bước tiếp: tạo Bộ máy kịch bản cho kênh mới.' : 'Đã gắn kênh mới vào dự án. Bước tiếp: tạo Bộ máy kịch bản.', 'info');
                             }
                             return id;
                         }} />

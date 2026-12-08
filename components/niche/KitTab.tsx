@@ -85,7 +85,7 @@ interface Props {
     showToast: Toast;
     openId: string | null;
     setOpenId: (id: string | null) => void;
-    onCreateInHub: (kit: ChannelKit, nameIndex: number) => Promise<string | null>;
+    onCreateInHub: (kit: ChannelKit, nameIndex: number, asAnotherChannel?: boolean) => Promise<string | null>;
     onUpdateInHub?: (kit: ChannelKit, nameIndex: number) => Promise<void>;
     selectedModel?: AIModel;
 }
@@ -209,6 +209,19 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selec
         finally { setCreating(false); }
     };
 
+    /** Keeps the channel already made from this kit and makes one more channel with the name now chosen. */
+    const createAnotherInHub = async () => {
+        const n = kit.names[contentFor];
+        if (!n) return;
+        if (!window.confirm(`Tạo thêm kênh MỚI "${n.name}" trong Hub (kèm DNA, mô tả, tags theo tên này)?\n\nKênh đã tạo trước đó vẫn giữ nguyên. Bộ khởi tạo và các bước tiếp theo (Bộ máy kịch bản, Ý tưởng, Tự động hóa) sẽ chuyển sang kênh mới.`)) return;
+        setCreating(true);
+        try {
+            const id = await onCreateInHub(kit, contentFor, true);
+            if (id) { await data.saveKit({ ...kit, createdChannelId: id, hubNameIndex: contentFor }); showToast(`Đã tạo kênh mới "${n.name}" trong Hub. Kênh cũ vẫn giữ nguyên.`, 'success'); }
+        } catch (e: any) { showToast(e?.message || String(e), 'error'); }
+        finally { setCreating(false); }
+    };
+
     const statusIcon = (s?: string) => s === 'free' ? <span className="flex items-center gap-1 text-green-600 text-xs"><CheckCircle2 size={14} /> còn trống</span>
         : s === 'taken' ? <span className="flex items-center gap-1 text-red-500 text-xs"><XCircle size={14} /> đã có người dùng</span>
         : s === 'invalid' ? <span className="flex items-center gap-1 text-red-500 text-xs"><XCircle size={14} /> không hợp lệ</span>
@@ -294,8 +307,13 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selec
                     <p className="text-xs text-gray-500">Chọn tên nào thì toàn bộ bộ khởi tạo được viết lại theo tên đó. Handle "còn trống" là tại lúc kiểm tra; hãy đăng ký sớm trên YouTube.</p>
                     {kit.createdChannelId && onUpdateInHub && (kit.hubNameIndex ?? 0) !== contentFor && (
                         <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-sm">
-                            <span>Kênh đã tạo trong Hub. Cập nhật tên và DNA theo tên "{kit.names[contentFor]?.name}"?</span>
-                            <button onClick={syncHub} className="px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-semibold">Cập nhật kênh trong Hub</button>
+                            <span>Kênh đã tạo trong Hub. Với tên "{kit.names[contentFor]?.name}", anh muốn đổi kênh cũ hay tạo thêm kênh mới?</span>
+                            <div className="flex flex-wrap gap-2">
+                                <button onClick={syncHub} disabled={creating} className="px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60" title="Đổi tên và DNA của kênh đã tạo trước đó">Cập nhật kênh trong Hub</button>
+                                <button onClick={createAnotherInHub} disabled={creating} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-semibold disabled:opacity-60" title="Giữ kênh cũ, tạo thêm một kênh mới với tên này">
+                                    {creating ? <Loader size={14} className="animate-spin" /> : <PlusCircle size={14} />} Tạo kênh mới
+                                </button>
+                            </div>
                         </div>
                     )}
                 </Box>
