@@ -15,6 +15,8 @@ interface Props {
     onSaveLog: (log: ChannelLog) => Promise<void>;
     onOpenNiche: () => void;
     showToast: Toast;
+    /** Owner only: rewrite the profile (name, images, description, tags…) for this channel's own name. */
+    onRewriteProfile?: () => Promise<void>;
 }
 
 const copy = (text: string, toast: Toast, what: string) => navigator.clipboard?.writeText(text).then(() => toast(`Đã sao chép ${what}.`, 'success'));
@@ -50,7 +52,7 @@ const LOG_FIELDS: { key: keyof ChannelLog; label: string; type?: string; placeho
     { key: 'videoSource', label: 'Nguồn video' },
 ];
 
-export const ChannelHubModal: React.FC<Props> = ({ channel, kit, initialTab, canEdit, onClose, onSaveLog, onOpenNiche, showToast }) => {
+export const ChannelHubModal: React.FC<Props> = ({ channel, kit, initialTab, canEdit, onClose, onSaveLog, onOpenNiche, showToast, onRewriteProfile }) => {
     const [tab, setTab] = useState<'profile' | 'log'>(initialTab);
     const [log, setLog] = useState<ChannelLog>(channel.log || {});
     const [saving, setSaving] = useState(false);
@@ -79,6 +81,17 @@ export const ChannelHubModal: React.FC<Props> = ({ channel, kit, initialTab, can
     const close = () => { if (dirty && !window.confirm('Nhật ký có thay đổi chưa lưu. Đóng mà không lưu?')) return; onClose(); };
 
     const name = kit ? kit.names[kit.hubNameIndex ?? kit.chosenIndex ?? 0] : null;
+    // The content (images, description, tags…) was written for names[chosenIndex]; flag it when that is not this channel's name
+    const contentName = kit ? kit.names[kit.chosenIndex ?? 0]?.name || '' : '';
+    const mismatch = !!kit && !!contentName && contentName.trim().toLowerCase() !== channel.name.trim().toLowerCase();
+    const [rewriting, setRewriting] = useState(false);
+    const rewrite = async () => {
+        if (!onRewriteProfile || !window.confirm(`Viết lại toàn bộ hồ sơ (ảnh, mô tả, từ khóa, tags…) theo đúng tên kênh "${channel.name}"? Mất khoảng 20–40 giây.`)) return;
+        setRewriting(true);
+        try { await onRewriteProfile(); showToast(`Đã viết lại hồ sơ theo tên "${channel.name}".`, 'success'); }
+        catch (e: any) { showToast(`Không viết lại được: ${e?.message || e}`, 'error'); }
+        finally { setRewriting(false); }
+    };
 
     return (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={close}>
@@ -96,6 +109,16 @@ export const ChannelHubModal: React.FC<Props> = ({ channel, kit, initialTab, can
                 <div className="flex-1 overflow-y-auto p-4 space-y-4">
                     {tab === 'profile' && (kit ? (
                         <>
+                            {mismatch && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-sm">
+                                    <span>Hồ sơ này đang viết cho tên <b>"{contentName}"</b>, không phải tên kênh <b>"{channel.name}"</b>.{!canEdit && ' Chủ kênh cần viết lại hồ sơ.'}</span>
+                                    {canEdit && onRewriteProfile && (
+                                        <button onClick={rewrite} disabled={rewriting} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-semibold disabled:opacity-60">
+                                            {rewriting ? <Loader size={14} className="animate-spin" /> : null} Viết lại hồ sơ theo tên "{channel.name}"
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                             <div className="flex flex-wrap items-center gap-3">
                                 <div className="text-xl font-bold">{name?.name}</div>
                                 <span className="text-gray-500">@{name?.handle}</span>

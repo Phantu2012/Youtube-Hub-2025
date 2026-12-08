@@ -8,7 +8,7 @@ import { User, Channel, Project, ApiKeys, AIProvider, AIModel, ToastMessage, Aut
 import { NicheHunter } from './components/niche/NicheHunter';
 import { useNicheData } from './components/niche/useWatchlist';
 import { fetchFullVideoDetailsForDream100 } from './services/youtubeService';
-import { ChannelKit, kitToDna } from './services/channelKitService';
+import { ChannelKit, kitToDna, rewriteKitForName } from './services/channelKitService';
 import { ScriptRequest } from './components/niche/EngineTab';
 import { normalizeModel } from './services/modelCatalog';
 import { ChannelHubModal } from './components/ChannelHubModal';
@@ -49,6 +49,8 @@ import { Loader } from 'lucide-react';
 // Updated to preserve instances of classes (like Date, FieldValue).
 const stableJson = (v: any): string => Array.isArray(v) ? `[${v.map(stableJson).join(',')}]`
     : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}` : JSON.stringify(v ?? null);
+/** True when a kit's current content is the one applied to its Hub channel (not a rewrite for another name still being decided). */
+const kitMatchesHub = (k: ChannelKit) => (k.hubNameIndex ?? k.chosenIndex ?? 0) === (k.chosenIndex ?? 0);
 const cleanUndefined = (obj: any): any => {
     if (obj === null || typeof obj !== 'object') {
         return obj;
@@ -791,12 +793,28 @@ const App: React.FC = () => {
         nicheData.kits.forEach(k => {
             const ch = k.createdChannelId ? myChannels.find(c => c.id === k.createdChannelId) : undefined;
             if (!ch || ch.ownerId !== user.uid) return;
+            // Content rewritten for another name but not yet applied to this channel ("Cập nhật" / "Tạo kênh mới") stays private
+            if (!kitMatchesHub(k)) return;
             const copy = JSON.parse(JSON.stringify(k));   // plain data only (no undefined anywhere, also inside arrays)
             if (stableJson(ch.profileKit || null) === stableJson(copy)) return;   // Firestore returns map keys in its own order
             db.collection('users').doc(user.uid).collection('channels').doc(ch.id).update({ profileKit: copy })
                 .catch(e => { console.warn('Could not share channel profile', ch.id, e); showToast(`Không chia sẻ được hồ sơ kênh "${ch.name}" cho nhân sự: ${e?.code || e?.message || e}`, 'error'); });
         });
     }, [user?.uid, nicheData.kits, myChannels]);
+
+    /** Rewrites a channel's profile for the channel's own name (repairs a profile that shows another name). */
+    const handleRewriteChannelProfile = async (ch: Channel, base: ChannelKit) => {
+        if (!user || ch.ownerId !== user.uid) throw new Error('Chỉ chủ kênh mới viết lại được hồ sơ.');
+        const norm = (x: string) => x.trim().toLowerCase();
+        let names = base.names;
+        let idx = names.findIndex(n => norm(n.name) === norm(ch.name));
+        if (idx < 0) { names = [...names, { name: ch.name, handle: '', why: 'Tên kênh trong Hub' } as any]; idx = names.length - 1; }
+        const next = await rewriteKitForName({ ...base, names }, idx, { apiKeys, provider: selectedProvider, model: selectedModel });
+        const fixed: ChannelKit = { ...next, chosenIndex: idx, hubNameIndex: idx, createdChannelId: ch.id };
+        const own = nicheData.kits.find(k => k.createdChannelId === ch.id);
+        if (own) await nicheData.saveKit({ ...fixed, id: own.id });
+        await db.collection('users').doc(user.uid).collection('channels').doc(ch.id).update({ profileKit: JSON.parse(JSON.stringify(own ? { ...fixed, id: own.id } : fixed)) });
+    };
 
     const handleWriteScriptFromIdea = (channelId: string, idea: Idea) => {
         setScriptRequest({ channelId, title: idea.title, brief: idea.content || '', ideaId: idea.id });
@@ -1095,11 +1113,13 @@ const App: React.FC = () => {
             {/* Modals */}
             {channelHub && channels.find(c => c.id === channelHub.channelId) && (() => {
                 const ch = channels.find(c => c.id === channelHub.channelId)!;
-                const kit = nicheData.kits.find(k => k.createdChannelId === ch.id) || ch.profileKit || null;
+                const own = nicheData.kits.find(k => k.createdChannelId === ch.id);
+                const kit = (own && kitMatchesHub(own) ? own : null) || ch.profileKit || own || null;
                 return (
                     <ChannelHubModal channel={ch} kit={kit} initialTab={channelHub.tab} canEdit={ch.ownerId === user?.uid}
                         onClose={() => setChannelHub(null)} onSaveLog={(log) => handleSaveChannelLog(ch.id, log)}
-                        onOpenNiche={() => { setChannelHub(null); setActiveView('niche'); }} showToast={showToast} />
+                        onOpenNiche={() => { setChannelHub(null); setActiveView('niche'); }} showToast={showToast}
+                        onRewriteProfile={kit && ch.ownerId === user?.uid ? () => handleRewriteChannelProfile(ch, kit) : undefined} />
                 );
             })()}
             {engineReqChannel && user && (
