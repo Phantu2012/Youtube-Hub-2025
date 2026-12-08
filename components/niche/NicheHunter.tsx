@@ -38,7 +38,7 @@ interface Props {
     onAddIdeas: (channel: Channel, ideas: { title: string; content: string }[]) => Promise<void>;
     onAppendDna: (channel: Channel, text: string) => Promise<void>;
     onCreateChannelFromKit: (kit: ChannelKit, nameIndex: number) => Promise<string | null>;
-    onUpdateChannelFromKit?: (kit: ChannelKit, nameIndex: number) => Promise<void>;
+    onUpdateChannelFromKit?: (kit: ChannelKit, nameIndex: number, targetChannelId?: string) => Promise<void>;
     onGoAutomation: (channelId?: string) => void;
     onOpenProject: (p: Project) => void;
     onIdeaDone: (channelId: string, ideaId: string) => Promise<void> | void;
@@ -561,7 +561,7 @@ export const NicheHunter: React.FC<Props> = (props) => {
                         </div>
                     )}
                     <KitTab data={data} apiKeys={apiKeys} selectedProvider={selectedProvider} selectedModel={selectedModel} showToast={showToast}
-                        openId={openKitId} setOpenId={setOpenKitId} onUpdateInHub={props.onUpdateChannelFromKit}
+                        openId={openKitId} setOpenId={setOpenKitId} onUpdateInHub={props.onUpdateChannelFromKit} hubChannels={channels}
                         onCreateInHub={async (kit, idx, asAnother) => {
                             const name = kit.names[idx]?.name || '';
                             const norm = (x: string) => x.trim().toLowerCase();

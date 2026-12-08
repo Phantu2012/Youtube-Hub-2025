@@ -901,8 +901,8 @@ const App: React.FC = () => {
         return ref.id;
     };
 
-    const handleUpdateChannelFromKit = async (kit: ChannelKit, nameIndex: number) => {
-        const channel = channels.find(c => c.id === kit.createdChannelId);
+    const handleUpdateChannelFromKit = async (kit: ChannelKit, nameIndex: number, targetChannelId?: string) => {
+        const channel = channels.find(c => c.id === (targetChannelId || kit.createdChannelId));
         if (!channel) throw new Error('Không tìm thấy kênh đã tạo trong Hub.');
         if (channel.ownerId !== user?.uid) throw new Error('Chỉ chủ kênh mới cập nhật được tên và DNA.');
         const n = kit.names[nameIndex] || kit.names[0];

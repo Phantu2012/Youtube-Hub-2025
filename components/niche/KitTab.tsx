@@ -86,11 +86,12 @@ interface Props {
     openId: string | null;
     setOpenId: (id: string | null) => void;
     onCreateInHub: (kit: ChannelKit, nameIndex: number, asAnotherChannel?: boolean) => Promise<string | null>;
-    onUpdateInHub?: (kit: ChannelKit, nameIndex: number) => Promise<void>;
+    onUpdateInHub?: (kit: ChannelKit, nameIndex: number, targetChannelId?: string) => Promise<void>;
+    hubChannels?: { id: string; name: string }[];
     selectedModel?: AIModel;
 }
 
-export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selectedModel, showToast, openId, setOpenId, onCreateInHub, onUpdateInHub }) => {
+export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selectedModel, showToast, openId, setOpenId, onCreateInHub, onUpdateInHub, hubChannels = [] }) => {
     const kit = data.kits.find(k => k.id === openId) || data.kits[0] || null;
     const [nameIdx, setNameIdx] = useState(0);
     const [checking, setChecking] = useState(false);
@@ -147,10 +148,24 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selec
         await chooseName(existing >= 0 ? existing : names.length - 1, base);
     };
 
-    const syncHub = async () => {
+    const norm = (x: string) => (x || '').trim().toLowerCase();
+    const hubChannel = hubChannels.find(c => c.id === kit.createdChannelId);          // channel this kit is attached to
+    const newName = kit.names[contentFor]?.name || '';
+    const sameNameChannel = hubChannels.find(c => c.id !== kit.createdChannelId && norm(c.name) === norm(newName));   // another channel already named so
+
+    /** Renames the attached channel to the chosen name (or applies the kit to the given existing channel). */
+    const syncHub = async (targetId?: string) => {
         if (!onUpdateInHub) return;
-        try { await onUpdateInHub(kit, contentFor); await data.saveKit({ ...kit, hubNameIndex: contentFor }); showToast('Đã cập nhật tên và DNA của kênh trong Hub.', 'success'); }
-        catch (e: any) { showToast(e?.message || String(e), 'error'); }
+        const target = targetId ? hubChannels.find(c => c.id === targetId) : hubChannel;
+        const msg = targetId
+            ? `Áp dụng bộ khởi tạo (DNA, hồ sơ, ảnh, mô tả, tags) cho kênh "${target?.name}" đã có trong Hub?\nBộ khởi tạo sẽ gắn với kênh này; kênh "${hubChannel?.name || ''}" giữ nguyên.`
+            : `Đổi kênh "${target?.name || ''}" thành "${newName}"?\nTên, DNA và hồ sơ của kênh "${target?.name || ''}" sẽ bị thay bằng bản viết cho "${newName}".`;
+        if (!window.confirm(msg)) return;
+        try {
+            await onUpdateInHub(kit, contentFor, targetId);
+            await data.saveKit({ ...kit, hubNameIndex: contentFor, ...(targetId ? { createdChannelId: targetId } : {}) });
+            showToast(targetId ? `Đã áp dụng bộ khởi tạo cho kênh "${target?.name}".` : `Đã đổi kênh thành "${newName}".`, 'success');
+        } catch (e: any) { showToast(e?.message || String(e), 'error'); }
     };
 
     const recheck = async () => {
@@ -307,9 +322,14 @@ export const KitTab: React.FC<Props> = ({ data, apiKeys, selectedProvider, selec
                     <p className="text-xs text-gray-500">Chọn tên nào thì toàn bộ bộ khởi tạo được viết lại theo tên đó. Handle "còn trống" là tại lúc kiểm tra; hãy đăng ký sớm trên YouTube.</p>
                     {kit.createdChannelId && onUpdateInHub && (kit.hubNameIndex ?? 0) !== contentFor && (
                         <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-sm">
-                            <span>Kênh đã tạo trong Hub. Với tên "{kit.names[contentFor]?.name}", anh muốn đổi kênh cũ hay tạo thêm kênh mới?</span>
+                            <span>Bộ khởi tạo đang gắn với kênh <b>"{hubChannel?.name || 'đã tạo'}"</b>. Nội dung vừa viết cho tên <b>"{newName}"</b>, anh muốn làm gì?</span>
                             <div className="flex flex-wrap gap-2">
-                                <button onClick={syncHub} disabled={creating} className="px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60" title="Đổi tên và DNA của kênh đã tạo trước đó">Cập nhật kênh trong Hub</button>
+                                {sameNameChannel && (
+                                    <button onClick={() => syncHub(sameNameChannel.id)} disabled={creating} className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-sm font-semibold disabled:opacity-60" title="Kênh cùng tên đã có trong Hub: gắn bộ khởi tạo vào kênh đó">
+                                        Dùng cho kênh "{sameNameChannel.name}" đã có
+                                    </button>
+                                )}
+                                <button onClick={() => syncHub()} disabled={creating} className="px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold disabled:opacity-60" title="Đổi tên, DNA và hồ sơ của kênh đang gắn">Đổi kênh "{hubChannel?.name || 'đã tạo'}" thành "{newName}"</button>
                                 <button onClick={createAnotherInHub} disabled={creating} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-semibold disabled:opacity-60" title="Giữ kênh cũ, tạo thêm một kênh mới với tên này">
                                     {creating ? <Loader size={14} className="animate-spin" /> : <PlusCircle size={14} />} Tạo kênh mới
                                 </button>
