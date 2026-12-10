@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Play, Square, Loader, CheckCircle2, XCircle, Clock, Bot, RotateCcw } from 'lucide-react';
 import { AIModel, AIProvider, ApiKeys, Channel, IdeaStatus, Project } from '../../types';
 import { NicheData } from './useWatchlist';
@@ -30,25 +30,60 @@ interface QueueItem { ideaId: string; title: string; brief: string; status: Item
 interface QueueState { channelId: string; engineId: string; minutes: number; items: QueueItem[]; draft?: ScriptDraft | null }
 
 const QKEY = 'ytbhub-auto-queue';
+
+/**
+ * The batch runner lives at module level, not inside the component: leaving the
+ * "Tự động hóa" page, switching channel or switching to "Quy trình 8 bước" unmounts
+ * the component, and before this the loop kept going unseen while the screen
+ * (re-read from localStorage) showed a stale spinner and a "Chạy tiếp" button that
+ * would start a second, duplicate loop. Now every mount sees the one live run.
+ */
+interface RunnerState { queue: QueueState | null; running: boolean; progress: string }
+const loadQueue = (): QueueState | null => {
+    try {
+        const q: QueueState | null = JSON.parse(localStorage.getItem(QKEY) || 'null');
+        // A fresh page load means nothing is running: an item saved as 'running' was cut off.
+        return q ? { ...q, items: q.items.map(i => i.status === 'running' ? { ...i, status: 'waiting', message: 'Bị ngắt giữa chừng (tải lại trang/đóng tab). Bấm "Chạy tiếp".' } : i) } : null;
+    } catch { return null; }
+};
+const runner = {
+    state: { queue: loadQueue(), running: false, progress: '' } as RunnerState,
+    stop: false,
+    listeners: new Set<() => void>(),
+    set(patch: Partial<RunnerState>) {
+        this.state = { ...this.state, ...patch };
+        if ('queue' in patch) { try { this.state.queue ? localStorage.setItem(QKEY, JSON.stringify(this.state.queue)) : localStorage.removeItem(QKEY); } catch { /* storage full */ } }
+        this.listeners.forEach(l => l());
+    },
+    subscribe(l: () => void) { runner.listeners.add(l); return () => { runner.listeners.delete(l); }; },
+};
+if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', e => { if (runner.state.running) { e.preventDefault(); e.returnValue = ''; } });
+}
+/** Waits by wall clock, so a background tab (timers throttled to ~1/min) does not stretch a 45s wait into 45 minutes. */
+const waitUntil = async (end: number, tick: (left: number) => void, stop: () => boolean) => {
+    while (Date.now() < end) {
+        if (stop()) throw new StopError();
+        tick(Math.ceil((end - Date.now()) / 1000));
+        await new Promise(r => setTimeout(r, 1000));
+    }
+};
 const inputCls = 'p-2 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm';
 
 export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, apiKeys, selectedProvider, selectedModel, showToast, onSaveProjectDirect, onIdeaDone, defaultChannelId, onScriptSaved }) => {
     const usable = useMemo(() => channels.filter(c => canManageChannel(c.id)), [channels, canManageChannel]);
-    const [queue, setQueue] = useState<QueueState | null>(() => { try { return JSON.parse(localStorage.getItem(QKEY) || 'null'); } catch { return null; } });
+    const { queue, running, progress } = useSyncExternalStore(runner.subscribe, () => runner.state);
+    const setQueue = (q: QueueState | null) => runner.set({ queue: q });
     const [channelId, setChannelId] = useState(defaultChannelId || queue?.channelId || usable[0]?.id || '');
     const enginesFor = data.engines.filter(e => e.myChannelId === channelId);
     const [engineId, setEngineId] = useState('');
     const [minutes, setMinutes] = useState(25);
     const [picked, setPicked] = useState<Set<string>>(new Set());
-    const [running, setRunning] = useState(false);
-    const [progress, setProgress] = useState('');
-    const stopRef = useRef(false);
     const [autoVoice, setAutoVoice] = useState(() => { try { return localStorage.getItem('ytbhub-auto-voice') === '1'; } catch { return false; } });
     useEffect(() => { try { localStorage.setItem('ytbhub-auto-voice', autoVoice ? '1' : '0'); } catch { /* ignore */ } }, [autoVoice]);
 
     useEffect(() => { if (defaultChannelId && !running) setChannelId(defaultChannelId); }, [defaultChannelId]);
     useEffect(() => { const e = enginesFor[0]; setEngineId(e?.id || ''); if (e) setMinutes(e.targetMinutes); setPicked(new Set()); }, [channelId, data.engines.length]);
-    useEffect(() => { try { queue ? localStorage.setItem(QKEY, JSON.stringify(queue)) : localStorage.removeItem(QKEY); } catch { /* storage full */ } }, [queue]);
 
     const channel = channels.find(c => c.id === channelId);
     const pending = (channel?.ideas || []).filter(i => i.status !== IdeaStatus.Done);
@@ -76,10 +111,12 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
     };
 
     const process = async (initial: QueueState) => {
+        if (runner.state.running) { showToast('Hàng đợi đang chạy rồi.', 'info'); return; }
         const engine = data.engines.find(e => e.id === initial.engineId);
         if (!engine) { showToast('Không tìm thấy bộ máy kịch bản của hàng đợi.', 'error'); return; }
-        stopRef.current = false;
-        setRunning(true);
+        runner.stop = false;
+        runner.set({ running: true });
+        const setProgress = (m: string) => runner.set({ progress: m });
         let q: QueueState = { ...initial, items: initial.items.map(i => i.status === 'running' ? { ...i, status: 'waiting' } : i) };
         const update = (patch: Partial<QueueState>) => { q = { ...q, ...patch }; setQueue(q); };
         const setItem = (id: string, patch: Partial<QueueItem>) => update({ items: q.items.map(i => i.ideaId === id ? { ...i, ...patch } : i) });
@@ -88,7 +125,7 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
         try {
             for (const item of q.items) {
                 if (item.status === 'done' || item.status === 'error') continue;
-                if (stopRef.current) throw new StopError();
+                if (runner.stop) throw new StopError();
                 setItem(item.ideaId, { status: 'running', message: '' });
                 const draft = q.draft && q.draft.ideaId === item.ideaId ? q.draft : newDraft(engine, item.title, item.brief, q.minutes, item.ideaId);
                 try {
@@ -99,18 +136,16 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
                             d = await runScriptPipeline(q.draft && q.draft.ideaId === item.ideaId ? q.draft : draft, engine, ai, {
                                 onUpdate: (x) => update({ draft: x }),
                                 onStage: (_, msg) => { setProgress(msg); setItem(item.ideaId, { message: msg }); },
-                                shouldStop: () => stopRef.current,
+                                shouldStop: () => runner.stop,
                             });
                             break;
                         } catch (err: any) {
                             if (err instanceof StopError || attempt >= 2 || !/503|UNAVAILABLE|overload|high demand|429|RESOURCE_EXHAUSTED|rate/i.test(String(err?.message || err))) throw err;
                             const wait = attempt === 0 ? 45 : 90;
-                            for (let s = wait; s > 0; s--) {
-                                if (stopRef.current) throw new StopError();
+                            await waitUntil(Date.now() + wait * 1000, s => {
                                 const m = `AI đang quá tải/hết lượt tạm thời, tự thử lại sau ${s}s (lần ${attempt + 1}/2)…`;
                                 setProgress(m); setItem(item.ideaId, { message: m });
-                                await new Promise(r => setTimeout(r, 1000));
-                            }
+                            }, () => runner.stop);
                         }
                     }
                     if (!d) throw new Error('Không tạo được kịch bản.');
@@ -146,7 +181,7 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
         } catch (e: any) {
             if (e instanceof StopError) showToast('Đã dừng. Bấm "Chạy tiếp" để làm tiếp từ chỗ dở.', 'info');
             else showToast(friendlyAIError(selectedProvider, selectedModel, e), 'error');
-        } finally { setRunning(false); setProgress(''); }
+        } finally { runner.set({ running: false, progress: '' }); }
     };
 
     const icon = (s: ItemStatus) => s === 'done' ? <CheckCircle2 size={16} className="text-green-600" /> : s === 'error' ? <XCircle size={16} className="text-red-500" /> : s === 'running' ? <Loader size={16} className="animate-spin text-primary" /> : <Clock size={16} className="text-gray-400" />;
@@ -204,14 +239,14 @@ export const AutoRunTab: React.FC<Props> = ({ data, channels, canManageChannel, 
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="font-semibold text-sm">Hàng đợi ({queue.items.filter(i => i.status === 'done').length}/{queue.items.length} xong)</h4>
                         <div className="flex gap-2">
-                            {running && <button onClick={() => { stopRef.current = true; }} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500 text-red-500 text-sm"><Square size={13} /> Dừng sau bước hiện tại</button>}
+                            {running && <button onClick={() => { runner.stop = true; }} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500 text-red-500 text-sm"><Square size={13} /> Dừng sau bước hiện tại</button>}
                             {!running && unfinished && <button onClick={() => start(true)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-semibold"><Play size={13} /> Chạy tiếp</button>}
                             {!running && queue.items.some(i => i.status === 'error') && <button onClick={() => rerun('errors')} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-sm font-semibold"><RotateCcw size={13} /> Chạy lại {queue.items.filter(i => i.status === 'error').length} kịch bản lỗi</button>}
                             {!running && <button onClick={() => rerun('all')} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-primary text-primary text-sm font-semibold"><RotateCcw size={13} /> Chạy lại toàn bộ</button>}
                             {!running && <button onClick={() => setQueue(null)} className="px-3 py-1.5 rounded-lg text-sm hover:bg-gray-200 dark:hover:bg-gray-700">Xóa hàng đợi</button>}
                         </div>
                     </div>
-                    {running && <p className="text-xs text-yellow-700 dark:text-yellow-300">Đang chạy trên trình duyệt: giữ tab này mở, không tắt máy.</p>}
+                    {running && <p className="text-xs text-yellow-700 dark:text-yellow-300">Đang chạy trên trình duyệt: có thể chuyển sang trang/tab khác trong app, nhưng đừng tải lại hay đóng tab Youtube Hub, không tắt máy.</p>}
                     {queue.items.map(i => (
                         <div key={i.ideaId} className="flex items-start gap-3 py-1.5 text-sm">
                             {icon(i.status)}
