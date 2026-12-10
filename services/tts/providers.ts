@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { ApiKeys } from '../../types';
 import { classifyGeminiError, markSick, rotatedKeys, splitGeminiKeys } from '../geminiKeys';
-import { SAMPLE_RATE, b64ToBytes, bytesToInt16, parseWav, resample } from './audio';
+import { SAMPLE_RATE, b64ToBytes, decodeAudio, parseWav, resample } from './audio';
 import { TtsLang, VoiceProfile } from './voices';
 
 // One synthesis call per chunk. Every provider returns 24 kHz mono 16-bit PCM.
@@ -60,7 +60,8 @@ const geminiSynth = async (text: string, p: VoiceProfile, lang: TtsLang, apiKeys
                 const part = r?.candidates?.[0]?.content?.parts?.find((x: any) => x.inlineData?.data);
                 if (!part) throw new Error('Gemini không trả về âm thanh.');
                 const rate = Number((String(part.inlineData.mimeType || '').match(/rate=(\d+)/) || [])[1] || SAMPLE_RATE);
-                return { pcm: resample(bytesToInt16(b64ToBytes(part.inlineData.data)), rate), model: m };
+                const w = decodeAudio(b64ToBytes(part.inlineData.data), rate);
+                return { pcm: resample(w.pcm, w.rate), model: m };
             } catch (e: any) {
                 last = e;
                 const kind = classifyGeminiError(String(e?.message || e));
@@ -107,7 +108,7 @@ const elevenSynth = async (text: string, p: VoiceProfile, lang: TtsLang, apiKeys
         if (r.ok && j.audio_base64) {
             const a = j.alignment || j.normalized_alignment;
             return {
-                pcm: bytesToInt16(b64ToBytes(j.audio_base64)),
+                pcm: (() => { const w = decodeAudio(b64ToBytes(j.audio_base64)); return resample(w.pcm, w.rate); })(),
                 alignment: a ? { chars: a.characters, start: a.character_start_times_seconds, end: a.character_end_times_seconds } : undefined,
                 model,
             };

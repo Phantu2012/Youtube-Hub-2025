@@ -31,6 +31,16 @@ export const parseWav = (b: Uint8Array): { pcm: Int16Array; rate: number } => {
     return { pcm: bytesToInt16(b.subarray(44)), rate };
 };
 
+/**
+ * Decodes provider audio bytes to PCM. Some providers (Gemini TTS now) return a full
+ * WAV file — header + data + a trailing C2PA content-credentials chunk — instead of raw
+ * PCM; reading those bytes as samples plays the metadata as a loud hiss at the end.
+ */
+export const decodeAudio = (b: Uint8Array, fallbackRate = SAMPLE_RATE): { pcm: Int16Array; rate: number } => {
+    if (b.byteLength >= 12 && String.fromCharCode(b[0], b[1], b[2], b[3]) === 'RIFF') return parseWav(b);
+    return { pcm: bytesToInt16(b), rate: fallbackRate };
+};
+
 /** Linear resample to SAMPLE_RATE (only used if a provider returns another rate). */
 export const resample = (pcm: Int16Array, from: number, to = SAMPLE_RATE): Int16Array => {
     if (from === to) return pcm;
